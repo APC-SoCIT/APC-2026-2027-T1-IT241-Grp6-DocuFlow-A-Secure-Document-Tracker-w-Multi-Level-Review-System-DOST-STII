@@ -47,7 +47,7 @@ class ReviewController extends Controller
                 'bail',
                 'required',
                 Rule::notIn([$reviewer->id, $document->submitted_by]),
-                Rule::exists('users', 'id')->where('role', User::ROLE_L2),
+                Rule::exists('users', 'id')->where('role', User::ROLE_L2)->where('is_active', true),
             ],
         ], [
             'action.in' => 'That action is not available at this review level.',

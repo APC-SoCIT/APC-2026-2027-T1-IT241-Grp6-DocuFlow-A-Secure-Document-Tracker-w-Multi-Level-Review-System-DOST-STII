@@ -80,11 +80,11 @@ class WorkflowService
     }
 
     /**
-     * The one seeded L3. Endorse picks it automatically (no dropdown).
+     * The one active L3. Endorse picks it automatically (no dropdown).
      */
     public function divisionChiefFor(Document $document, User $reviewer): ?User
     {
-        return User::where('role', User::ROLE_L3)
+        return User::active()->where('role', User::ROLE_L3)
             ->whereKeyNot([$reviewer->id, $document->submitted_by])
             ->first();
     }

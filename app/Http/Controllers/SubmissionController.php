@@ -32,8 +32,8 @@ class SubmissionController extends Controller
 
         return Inertia::render('Documents/Create', [
             'documentTypes' => Document::TYPES,
-            // Every seeded L1, minus the submitter (Self-Review Restriction).
-            'l1Reviewers' => User::where('role', User::ROLE_L1)
+            // Every active L1, minus the submitter (Self-Review Restriction).
+            'l1Reviewers' => User::active()->where('role', User::ROLE_L1)
                 ->whereKeyNot($request->user()->id)
                 ->orderBy('name')
                 ->get(['id', 'name']),
@@ -61,7 +61,7 @@ class SubmissionController extends Controller
                 'required',
                 // Self-Review Restriction.
                 Rule::notIn([$submitter->id]),
-                Rule::exists('users', 'id')->where('role', User::ROLE_L1),
+                Rule::exists('users', 'id')->where('role', User::ROLE_L1)->where('is_active', true),
             ],
         ], [
             ...$this->sourceMessages(),

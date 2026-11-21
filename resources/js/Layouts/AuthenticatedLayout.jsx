@@ -40,6 +40,7 @@ import {
     ChevronsUpDownIcon,
     ClipboardCheckIcon,
     FilePlusIcon,
+    FilesIcon,
     FileTextIcon,
     FolderOpenIcon,
     LogOutIcon,
@@ -54,14 +55,16 @@ import { toast } from 'sonner';
 const SIDEBAR_STORAGE_KEY = 'docuflow.sidebar.expanded';
 
 function navItemsFor(role) {
-    const isReviewer = role !== 'document_source';
-    // Document Source, L1 and L2 can submit; the L3 can't.
-    const canSubmit = role !== 'l3';
+    const isSuperAdmin = role === 'super_admin';
+    const isReviewer = ['l1', 'l2', 'l3'].includes(role);
+    // Document Source, L1 and L2 can submit; the L3 and Super Admin can't.
+    const canSubmit = ['document_source', 'l1', 'l2'].includes(role);
 
     return [
+        isSuperAdmin && { label: 'All Documents', icon: FilesIcon, route: 'documents.all' },
         isReviewer && { label: 'Review queue', icon: ClipboardCheckIcon, route: 'reviews.index' },
         // UC-01: submitted by them, or is/was assigned to them.
-        { label: 'My documents', icon: FolderOpenIcon, route: 'documents.index' },
+        !isSuperAdmin && { label: 'My documents', icon: FolderOpenIcon, route: 'documents.index' },
         canSubmit && { label: 'Submit document', icon: FilePlusIcon, route: 'documents.create' },
         { label: 'Notifications', icon: BellIcon, route: 'notifications.index' },
     ].filter(Boolean);

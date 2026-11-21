@@ -36,6 +36,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('documents.resubmit');
     Route::get('/review-queue', [DocumentController::class, 'reviewQueue'])
         ->name('reviews.index');
+    Route::get('/all-documents', [DocumentController::class, 'all'])
+        ->name('documents.all');
     Route::get('/notifications', [NotificationController::class, 'index'])
         ->name('notifications.index');
     Route::get('/notifications/recent', [NotificationController::class, 'recent'])

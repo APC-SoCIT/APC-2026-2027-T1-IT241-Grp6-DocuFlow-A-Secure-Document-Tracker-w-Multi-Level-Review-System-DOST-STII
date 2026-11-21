@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -42,13 +43,27 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::attempt($this->only('email', 'password'), $this->boolean('remember'))) {
+        if (! Auth::validate($this->only('email', 'password'))) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
                 'email' => trans('auth.failed'),
             ]);
         }
+
+        // Only checked after the password matches, so a wrong password never
+        // reveals whether an account is disabled.
+        /** @var User $user */
+        $user = Auth::getLastAttempted();
+        if (! $user->is_active) {
+            throw ValidationException::withMessages([
+                'email' => $user->isSuperAdmin()
+                    ? 'Your account is disabled. Please contact DOST-STII IT.'
+                    : 'Your account is disabled. Please contact the Super Admin.',
+            ]);
+        }
+
+        Auth::login($user, $this->boolean('remember'));
 
         RateLimiter::clear($this->throttleKey());
     }

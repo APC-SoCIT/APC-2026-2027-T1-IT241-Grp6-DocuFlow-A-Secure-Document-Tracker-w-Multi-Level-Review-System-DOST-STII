@@ -13,6 +13,7 @@ export const ROLE_LABELS = {
     l1: 'Immediate Supervisor (L1)',
     l2: 'Section Head (L2)',
     l3: 'Division Chief (L3)',
+    super_admin: 'Super Admin',
 };
 
 export const ROLE_FILTER_LABELS = {

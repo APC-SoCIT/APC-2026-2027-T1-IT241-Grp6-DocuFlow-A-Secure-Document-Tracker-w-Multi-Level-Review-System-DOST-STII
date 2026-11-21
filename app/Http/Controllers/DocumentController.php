@@ -131,8 +131,11 @@ class DocumentController extends Controller
      */
     public function reviewQueue(Request $request): Response
     {
-        if ($request->user()->role === User::ROLE_DOCUMENT_SOURCE) {
-            $this->deny('Only reviewers have a Review queue. Your submissions are in My documents.');
+        $user = $request->user();
+        if (! $user->isReviewer()) {
+            $this->deny($user->isSuperAdmin()
+                ? 'Only reviewers have a Review queue.'
+                : 'Only reviewers have a Review queue. Your submissions are in My documents.');
         }
 
         $documents = Document::with('assignedReviewer:id,name')
@@ -144,6 +147,18 @@ class DocumentController extends Controller
         return Inertia::render('Reviews/Index', [
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
         ]);
+    }
+
+    /**
+     * All Documents, the Super Admin's home screen. A placeholder for now.
+     */
+    public function all(Request $request): Response
+    {
+        if (! $request->user()->isSuperAdmin()) {
+            $this->deny('Only the Super Admin can open All Documents.');
+        }
+
+        return Inertia::render('Documents/All');
     }
 
     /**
@@ -310,9 +325,9 @@ class DocumentController extends Controller
 
         return [
             'level' => $document->current_review_level,
-            // Every seeded L2, minus this reviewer and the submitter (Self-Review Restriction).
+            // Every active L2, minus this reviewer and the submitter (Self-Review Restriction).
             'l2Reviewers' => $document->current_review_level === 1
-                ? User::where('role', User::ROLE_L2)
+                ? User::active()->where('role', User::ROLE_L2)
                     ->whereKeyNot([$user->id, $document->submitted_by])
                     ->orderBy('name')
                     ->get(['id', 'name'])
