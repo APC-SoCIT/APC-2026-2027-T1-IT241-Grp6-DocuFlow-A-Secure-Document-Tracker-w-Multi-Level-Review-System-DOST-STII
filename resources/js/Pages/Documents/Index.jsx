@@ -1,4 +1,5 @@
 import DocumentTable from '@/Components/DocumentTable';
+import SummaryCards from '@/Components/SummaryCards';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDate } from '@/lib/format';
@@ -53,7 +54,7 @@ function ActiveFilters({ filters, statusOptions }) {
     );
 }
 
-export default function Index({ documents, filters, statusOptions }) {
+export default function Index({ summary, documents, filters, statusOptions }) {
     const { auth } = usePage().props;
     const filtering = Object.keys(filters).length > 0;
     const canSubmit = auth.user.role !== 'l3';
@@ -73,6 +74,12 @@ export default function Index({ documents, filters, statusOptions }) {
             <Head title="My documents" />
 
             <div className="space-y-3">
+                {!filtering && (
+                    <div className="pb-3">
+                        <SummaryCards groups={summary} />
+                    </div>
+                )}
+
                 {filtering && (
                     <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
                         <h2 className="text-sm font-semibold">
@@ -87,13 +94,7 @@ export default function Index({ documents, filters, statusOptions }) {
 
                     <DocumentTable
                         documents={documents}
-                        emptyMessage={
-                            filtering
-                                ? 'No records found'
-                                : auth.user.role === 'document_source'
-                                  ? "You haven't submitted any documents yet."
-                                  : 'No documents have been submitted by you or assigned to you yet.'
-                        }
+                        emptyMessage={filtering ? 'No records found' : 'No documents yet.'}
                     />
             </div>
         </AuthenticatedLayout>

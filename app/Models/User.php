@@ -73,6 +73,23 @@ class User extends Authenticatable
     }
 
     /**
+     * The sidebar's sections for this account, as route names, in order.
+     * Notifications are in the bell for everyone.
+     *
+     * @return list<string>
+     */
+    public function navigation(): array
+    {
+        return match ($this->role) {
+            self::ROLE_DOCUMENT_SOURCE => ['documents.index', 'documents.create'],
+            self::ROLE_L1, self::ROLE_L2 => ['reviews.index', 'documents.index', 'documents.create'],
+            self::ROLE_L3 => ['reviews.index', 'documents.index', 'documents.all'],
+            self::ROLE_SUPER_ADMIN => ['documents.all'],
+            default => [],
+        };
+    }
+
+    /**
      * Where this account lands after login: My documents, Review queue, or
      * All Documents for the Super Admin.
      */

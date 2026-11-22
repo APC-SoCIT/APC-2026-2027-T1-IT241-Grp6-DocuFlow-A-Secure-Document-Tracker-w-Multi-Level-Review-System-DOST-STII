@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\DashboardService;
 use App\Services\TatService;
 use App\Services\WorkflowService;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,23 +37,29 @@ class DocumentController extends Controller
         private WorkflowService $workflow,
         private TatService $tat,
         private AuditService $audit,
+        private DashboardService $dashboard,
     ) {}
 
     /**
-     * My documents, for every role: what this account submitted, or what is
-     * or was assigned to it. Newest Date Submitted first.
+     * My documents: what this account submitted, or what is assigned to it
+     * or was reviewed by it, newest Date Submitted first, under a summary.
+     * The Super Admin has no documents of their own: All Documents instead.
      */
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
+        if ($user->isSuperAdmin()) {
+            return redirect()->route('documents.all', $request->query());
+        }
         $filters = $this->filtersFrom($request);
 
-        $documents = $this->filteredDocuments($user, $filters)
+        $documents = $this->filteredDocuments($user, $filters, mineOnly: true)
             ->with('assignedReviewer:id,name')
             ->latest('submitted_at')
             ->get();
 
         return Inertia::render('Documents/Index', [
+            'summary' => $this->dashboard->myDocuments($user),
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
             'filters' => (object) $filters,
             'statusOptions' => Document::STATUS_LABELS,
@@ -112,15 +119,16 @@ class DocumentController extends Controller
     }
 
     /**
-     * Documents this account may see, narrowed by the filters. Search looks
-     * at the reference number and the document type (including a typed "Other").
+     * Documents this account may see (or, with $mineOnly, only its own: My
+     * documents), narrowed by the filters. Search looks at the reference
+     * number and the document type (including a typed "Other").
      *
      * @param  array<string, string>  $filters
      */
-    private function filteredDocuments(User $user, array $filters): Builder
+    private function filteredDocuments(User $user, array $filters, bool $mineOnly = false): Builder
     {
         return Document::query()
-            ->visibleTo($user)
+            ->when($mineOnly, fn (Builder $q) => $q->mine($user), fn (Builder $q) => $q->visibleTo($user))
             ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->where(fn (Builder $q) => $q
                 ->where('reference_number', 'like', "%{$search}%")
                 ->orWhere('document_type', 'like', "%{$search}%")
@@ -157,20 +165,109 @@ class DocumentController extends Controller
             ->get();
 
         return Inertia::render('Reviews/Index', [
+            'summary' => $this->dashboard->reviewQueue($user),
+            // The Division Chief also sees how much each L1 and L2 has waiting.
+            'workload' => $user->role === User::ROLE_L3 ? $this->dashboard->workload() : null,
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
         ]);
     }
 
     /**
-     * All Documents, the Super Admin's home screen. A placeholder for now.
+     * All Documents, for the Division Chief (L3) and the Super Admin. The
+     * counts cover every document that matches the filters; the list shows
+     * what this account can open (for the L3, documents that reached Level 3).
      */
     public function all(Request $request): Response
     {
-        if (! $request->user()->isSuperAdmin()) {
-            $this->deny('Only the Super Admin can open All Documents.');
+        $user = $request->user();
+        if (! in_array($user->role, [User::ROLE_L3, User::ROLE_SUPER_ADMIN], true)) {
+            $this->deny('Only the Division Chief (L3) and the Super Admin can open All Documents.');
         }
 
-        return Inertia::render('Documents/All');
+        $filters = $this->allDocumentsFiltersFrom($request);
+        $matching = $this->allDocumentsQuery($filters);
+
+        $documents = $matching->clone()
+            ->visibleTo($user)
+            ->with('assignedReviewer:id,name')
+            ->latest('submitted_at')
+            ->get();
+
+        return Inertia::render('Documents/All', [
+            'summary' => $this->dashboard->allDocuments($user, $matching),
+            'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
+            'filters' => (object) $filters,
+            'canFilterByStatus' => $user->isSuperAdmin(),
+            'statusOptions' => Document::STATUS_LABELS,
+            'typeOptions' => Document::TYPES,
+            'monthOptions' => $this->monthOptions(),
+        ]);
+    }
+
+    /**
+     * All Documents' filters: Date Submitted range or a month (YYYY-MM),
+     * document type, and (Super Admin) status. A month replaces the range.
+     *
+     * @return array<string, string>
+     */
+    private function allDocumentsFiltersFrom(Request $request): array
+    {
+        $filters = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+            'type' => ['nullable', Rule::in(Document::TYPES)],
+            'status' => ['nullable', Rule::in(array_keys(Document::STATUS_LABELS))],
+        ]);
+        if (! $request->user()->isSuperAdmin()) {
+            unset($filters['status']);
+        }
+        if (! empty($filters['month'])) {
+            unset($filters['from'], $filters['to']);
+        }
+
+        return array_filter($filters, fn ($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * Every document matching All Documents' filters, before access rules.
+     *
+     * @param  array<string, string>  $filters
+     */
+    private function allDocumentsQuery(array $filters): Builder
+    {
+        [$from, $to] = isset($filters['month'])
+            ? [Carbon::parse($filters['month'].'-01', 'Asia/Manila')->startOfMonth(), Carbon::parse($filters['month'].'-01', 'Asia/Manila')->endOfMonth()]
+            : [
+                isset($filters['from']) ? Carbon::parse($filters['from'], 'Asia/Manila')->startOfDay() : null,
+                isset($filters['to']) ? Carbon::parse($filters['to'], 'Asia/Manila')->endOfDay() : null,
+            ];
+
+        return Document::query()
+            // Date Submitted, whole days in Philippine time.
+            ->when($from, fn (Builder $q) => $q->where('submitted_at', '>=', $from->copy()->utc()))
+            ->when($to, fn (Builder $q) => $q->where('submitted_at', '<=', $to->copy()->utc()))
+            ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('document_type', $type))
+            ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status));
+    }
+
+    /**
+     * Month presets for the Date Submitted filter: this month and the 11
+     * before it, newest first, e.g. ['2026-10' => 'October 2026'].
+     *
+     * @return array<string, string>
+     */
+    private function monthOptions(): array
+    {
+        $month = now('Asia/Manila')->startOfMonth();
+
+        return collect(range(0, 11))
+            ->mapWithKeys(function (int $back) use ($month) {
+                $m = $month->copy()->subMonthsNoOverflow($back);
+
+                return [$m->format('Y-m') => $m->format('F Y')];
+            })
+            ->all();
     }
 
     /**
@@ -187,6 +284,10 @@ class DocumentController extends Controller
 
         if ($document->status === Document::STATUS_CANCELLED && $document->submitted_by === $user->id) {
             return redirect()->route('documents.cancelled.edit', $document);
+        }
+
+        if ($user->isSuperAdmin()) {
+            $this->audit->record(AuditLog::DOCUMENT_OPENED_BY_SUPER_ADMIN, $user, $document);
         }
 
         $this->workflow->markOpenedBy($document, $user);

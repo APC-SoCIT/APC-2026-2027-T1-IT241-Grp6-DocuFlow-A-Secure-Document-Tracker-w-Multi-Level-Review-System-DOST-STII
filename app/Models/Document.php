@@ -108,16 +108,48 @@ class Document extends Model
     }
 
     /**
-     * Documents this account submitted, or that are or were assigned to it.
-     * Same rule as isVisibleTo(): Document Source = their own submissions;
-     * L1/L2 = submitted by them or assigned to them; L3 = assigned to them.
+     * Documents this account can see and open. Same rule as isVisibleTo():
+     * - Document Source: the documents they submitted.
+     * - Immediate Supervisor (L1), Section Head (L2): submitted by them,
+     *   assigned to them now, or reviewed by them.
+     * - Division Chief (L3): documents that reached Level 3.
+     * - Super Admin: every document.
      */
     public function scopeVisibleTo(Builder $query, User $user): void
+    {
+        match ($user->role) {
+            User::ROLE_SUPER_ADMIN => null,
+            User::ROLE_L3 => $query->reachedLevelThree(),
+            User::ROLE_DOCUMENT_SOURCE => $query->where('submitted_by', $user->id),
+            default => $query->mine($user),
+        };
+    }
+
+    /**
+     * "My documents": submitted by this account, assigned to it now, or
+     * reviewed by it.
+     */
+    public function scopeMine(Builder $query, User $user): void
     {
         $query->where(fn (Builder $q) => $q
             ->where('submitted_by', $user->id)
             ->orWhere('assigned_reviewer_id', $user->id)
             ->orWhere(fn (Builder $q) => $q->reviewedBy($user)));
+    }
+
+    /**
+     * Documents that reached Level 3: waiting there now (including an L2's
+     * own document, which starts there), reviewed there before, or approved.
+     */
+    public function scopeReachedLevelThree(Builder $query): void
+    {
+        $atLevelThree = fn (Builder $r) => $r->where('review_level', 3);
+
+        $query->where(fn (Builder $q) => $q
+            ->where('current_review_level', 3)
+            ->orWhere('status', self::STATUS_APPROVED)
+            ->orWhereHas('originalReviews', $atLevelThree)
+            ->orWhereHas('revisions.reviews', $atLevelThree));
     }
 
     /**
@@ -133,16 +165,25 @@ class Document extends Model
     }
 
     /**
-     * Its submitter, current reviewer and past reviewers can open it. While
-     * it is Cancelled by Source, its first reviewer can too, to see that it
-     * was cancelled (it no longer has an assigned reviewer).
+     * Whether this account can open the document. Same rule as
+     * scopeVisibleTo(). While a document is Cancelled by Source, its first
+     * reviewer can still open it, to see that it was cancelled (it no longer
+     * has an assigned reviewer).
      */
     public function isVisibleTo(User $user): bool
     {
-        return $this->submitted_by === $user->id
-            || $this->assigned_reviewer_id === $user->id
-            || ($this->status === self::STATUS_CANCELLED && $this->first_reviewer_id === $user->id)
-            || $this->reviews()->where('reviewer_id', $user->id)->exists();
+        if ($this->status === self::STATUS_CANCELLED && $this->first_reviewer_id === $user->id) {
+            return true;
+        }
+
+        return match ($user->role) {
+            User::ROLE_SUPER_ADMIN => true,
+            User::ROLE_DOCUMENT_SOURCE => $this->submitted_by === $user->id,
+            User::ROLE_L3 => static::whereKey($this->id)->reachedLevelThree()->exists(),
+            default => $this->submitted_by === $user->id
+                || $this->assigned_reviewer_id === $user->id
+                || $this->reviews()->where('reviewer_id', $user->id)->exists(),
+        };
     }
 
     /**

@@ -123,13 +123,16 @@ class AccountStatusTest extends TestCase
         $this->assertSame('documents.all', $this->superAdmin->homeRoute());
     }
 
-    public function test_only_the_super_admin_can_open_all_documents(): void
+    public function test_only_the_division_chief_and_the_super_admin_can_open_all_documents(): void
     {
-        foreach ([$this->source, $this->l1, $this->l2, $this->l3] as $user) {
+        foreach ([$this->source, $this->l1, $this->l2] as $user) {
             $this->actingAs($user)->get(route('documents.all'))
                 ->assertRedirect(route($user->homeRoute()))
-                ->assertSessionHas('error', 'Only the Super Admin can open All Documents.');
+                ->assertSessionHas('error', 'Only the Division Chief (L3) and the Super Admin can open All Documents.');
         }
+
+        $this->actingAs($this->l3)->get(route('documents.all'))->assertOk();
+        $this->actingAs($this->superAdmin)->get(route('documents.all'))->assertOk();
     }
 
     public function test_super_admin_cannot_submit_or_use_the_review_queue(): void

@@ -1,18 +1,149 @@
-import { Card, CardContent } from '@/Components/ui/card';
+import DocumentTable from '@/Components/DocumentTable';
+import SummaryCards from '@/Components/SummaryCards';
+import { dropdownProps, optionClassName } from '@/Components/SelectOptions';
+import { Button } from '@/Components/ui/button';
+import { Input } from '@/Components/ui/input';
+import { Label } from '@/Components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 
-// The Super Admin's home screen. The document list comes later.
-export default function All() {
+// shadcn's Select can't hold an empty value, so "any" stands for no filter.
+const ANY = 'any';
+
+function FilterSelect({ id, label, value, onChange, anyLabel, options }) {
+    return (
+        <div className="grid gap-1.5">
+            <Label htmlFor={id} className="text-xs text-muted-foreground">
+                {label}
+            </Label>
+            <Select value={value || ANY} onValueChange={(next) => onChange(next === ANY ? '' : next)}>
+                <SelectTrigger id={id} className="w-full">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent {...dropdownProps}>
+                    <SelectItem value={ANY} className={optionClassName}>
+                        {anyLabel}
+                    </SelectItem>
+                    {Object.entries(options).map(([optionValue, optionLabel]) => (
+                        <SelectItem key={optionValue} value={optionValue} className={optionClassName}>
+                            {optionLabel}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+        </div>
+    );
+}
+
+/**
+ * Filters, applied as they change: a month or a Date Submitted range (one
+ * replaces the other), the document type and, for the Super Admin, the status.
+ */
+function Filters({ filters, canFilterByStatus, statusOptions, typeOptions, monthOptions }) {
+    const apply = (next) => {
+        const cleaned = Object.fromEntries(Object.entries(next).filter(([, value]) => value));
+        router.get(route('documents.all'), cleaned, { preserveState: true, preserveScroll: true, replace: true });
+    };
+    const set = (field, value) => {
+        const next = { ...filters, [field]: value };
+        if (field === 'month' && value) {
+            delete next.from;
+            delete next.to;
+        }
+        if ((field === 'from' || field === 'to') && value) delete next.month;
+        apply(next);
+    };
+    const filtering = Object.keys(filters).length > 0;
+
+    return (
+        <div className="flex flex-wrap items-end gap-3">
+            <div className="w-44">
+                <FilterSelect
+                    id="filter-month"
+                    label="Month"
+                    value={filters.month}
+                    onChange={(value) => set('month', value)}
+                    anyLabel="Any month"
+                    options={monthOptions}
+                />
+            </div>
+            <div className="grid w-40 gap-1.5">
+                <Label htmlFor="filter-from" className="text-xs text-muted-foreground">
+                    Submitted from
+                </Label>
+                <Input id="filter-from" type="date" value={filters.from ?? ''} onChange={(e) => set('from', e.target.value)} />
+            </div>
+            <div className="grid w-40 gap-1.5">
+                <Label htmlFor="filter-to" className="text-xs text-muted-foreground">
+                    Submitted to
+                </Label>
+                <Input id="filter-to" type="date" value={filters.to ?? ''} onChange={(e) => set('to', e.target.value)} />
+            </div>
+            <div className="w-44">
+                <FilterSelect
+                    id="filter-type"
+                    label="Document type"
+                    value={filters.type}
+                    onChange={(value) => set('type', value)}
+                    anyLabel="All types"
+                    options={Object.fromEntries(typeOptions.map((type) => [type, type]))}
+                />
+            </div>
+            {canFilterByStatus && (
+                <div className="w-52">
+                    <FilterSelect
+                        id="filter-status"
+                        label="Status"
+                        value={filters.status}
+                        onChange={(value) => set('status', value)}
+                        anyLabel="All statuses"
+                        options={statusOptions}
+                    />
+                </div>
+            )}
+            {filtering && (
+                <Button variant="outline" onClick={() => apply({})}>
+                    Clear
+                </Button>
+            )}
+        </div>
+    );
+}
+
+/**
+ * All Documents. Division Chief (L3): counts over every document, a list of
+ * the documents that reached Level 3. Super Admin: counts and the list of
+ * every document.
+ */
+export default function All({ summary, documents, filters, canFilterByStatus, statusOptions, typeOptions, monthOptions }) {
+    const { auth } = usePage().props;
+    const filtering = Object.keys(filters).length > 0;
+    const isDivisionChief = auth.user.role === 'l3';
+
     return (
         <AuthenticatedLayout title="All Documents">
             <Head title="All Documents" />
 
-            <Card>
-                <CardContent className="flex h-40 items-center justify-center text-[13px] text-muted-foreground">
-                    No documents to show yet.
-                </CardContent>
-            </Card>
+            <div className="space-y-6">
+                <Filters
+                    filters={filters}
+                    canFilterByStatus={canFilterByStatus}
+                    statusOptions={statusOptions}
+                    typeOptions={typeOptions}
+                    monthOptions={monthOptions}
+                />
+
+                <SummaryCards groups={summary} />
+
+                <section className="space-y-2">
+                    <h2 className="text-sm font-semibold">
+                        {isDivisionChief ? 'Documents that reached Level 3' : 'Documents'}
+                        <span className="ml-2 font-normal text-muted-foreground tabular-nums">{documents.length}</span>
+                    </h2>
+                    <DocumentTable documents={documents} emptyMessage={filtering ? 'No records found' : 'No documents yet.'} />
+                </section>
+            </div>
         </AuthenticatedLayout>
     );
 }

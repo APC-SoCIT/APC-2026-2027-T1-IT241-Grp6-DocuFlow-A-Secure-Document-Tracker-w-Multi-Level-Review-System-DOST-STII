@@ -2,7 +2,6 @@ import GlobalSearch from '@/Components/GlobalSearch';
 import NotificationsBell from '@/Components/NotificationsBell';
 import { Alert, AlertDescription } from '@/Components/ui/alert';
 import { Avatar, AvatarFallback } from '@/Components/ui/avatar';
-import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import {
     DropdownMenu,
@@ -36,7 +35,6 @@ import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
-    BellIcon,
     ChevronsUpDownIcon,
     ClipboardCheckIcon,
     FilePlusIcon,
@@ -54,21 +52,15 @@ import { toast } from 'sonner';
 // Stored once for the whole app, so the rail keeps its state across pages.
 const SIDEBAR_STORAGE_KEY = 'docuflow.sidebar.expanded';
 
-function navItemsFor(role) {
-    const isSuperAdmin = role === 'super_admin';
-    const isReviewer = ['l1', 'l2', 'l3'].includes(role);
-    // Document Source, L1 and L2 can submit; the L3 and Super Admin can't.
-    const canSubmit = ['document_source', 'l1', 'l2'].includes(role);
-
-    return [
-        isSuperAdmin && { label: 'All Documents', icon: FilesIcon, route: 'documents.all' },
-        isReviewer && { label: 'Review queue', icon: ClipboardCheckIcon, route: 'reviews.index' },
-        // UC-01: submitted by them, or is/was assigned to them.
-        !isSuperAdmin && { label: 'My documents', icon: FolderOpenIcon, route: 'documents.index' },
-        canSubmit && { label: 'Submit document', icon: FilePlusIcon, route: 'documents.create' },
-        { label: 'Notifications', icon: BellIcon, route: 'notifications.index' },
-    ].filter(Boolean);
-}
+// Each sidebar section. Which ones a role sees, and in what order, comes
+// from the server (the shared `navigation` prop). Notifications are in the
+// bell for everyone.
+const NAV_ITEMS = {
+    'reviews.index': { label: 'Review queue', icon: ClipboardCheckIcon },
+    'documents.index': { label: 'My documents', icon: FolderOpenIcon },
+    'documents.create': { label: 'Submit document', icon: FilePlusIcon },
+    'documents.all': { label: 'All Documents', icon: FilesIcon },
+};
 
 function readSidebarExpanded() {
     try {
@@ -87,7 +79,7 @@ function initials(name) {
         .join('');
 }
 
-function AppSidebar({ user, unreadNotifications }) {
+function AppSidebar({ user, navigation }) {
     const { open, isMobile, toggleSidebar } = useSidebar();
 
     return (
@@ -111,38 +103,27 @@ function AppSidebar({ user, unreadNotifications }) {
                 <SidebarGroup>
                     <SidebarGroupContent>
                         <SidebarMenu className="gap-0.5">
-                            {navItemsFor(user.role).map((item) => {
-                                const count =
-                                    item.route === 'notifications.index' ? unreadNotifications : 0;
-                                const Icon = item.icon;
+                            {navigation
+                                .filter((name) => NAV_ITEMS[name])
+                                .map((name) => {
+                                    const { label, icon: Icon } = NAV_ITEMS[name];
 
-                                return (
-                                    <SidebarMenuItem key={item.route}>
-                                        <SidebarMenuButton
-                                            asChild
-                                            isActive={route().current(item.route)}
-                                            tooltip={count ? `${item.label} (${count} unread)` : item.label}
-                                            className="h-9 text-[13px] text-sidebar-foreground/80 data-active:text-sidebar-foreground"
-                                        >
-                                            <Link href={route(item.route)}>
-                                                <span className="relative flex">
+                                    return (
+                                        <SidebarMenuItem key={name}>
+                                            <SidebarMenuButton
+                                                asChild
+                                                isActive={route().current(name)}
+                                                tooltip={label}
+                                                className="h-9 text-[13px] text-sidebar-foreground/80 data-active:text-sidebar-foreground"
+                                            >
+                                                <Link href={route(name)}>
                                                     <Icon aria-hidden="true" />
-                                                    {count > 0 && (
-                                                        <span className="absolute -top-1 -right-1 hidden size-2 rounded-full bg-destructive ring-2 ring-sidebar group-data-[collapsible=icon]:block" />
-                                                    )}
-                                                </span>
-                                                <span>{item.label}</span>
-                                                {count > 0 && (
-                                                    <Badge className="ml-auto h-4.5 min-w-4.5 px-1 text-[10px] tabular-nums group-data-[collapsible=icon]:hidden">
-                                                        {count > 99 ? '99+' : count}
-                                                    </Badge>
-                                                )}
-                                                {count > 0 && <span className="sr-only">, {count} unread</span>}
-                                            </Link>
-                                        </SidebarMenuButton>
-                                    </SidebarMenuItem>
-                                );
-                            })}
+                                                    <span>{label}</span>
+                                                </Link>
+                                            </SidebarMenuButton>
+                                        </SidebarMenuItem>
+                                    );
+                                })}
                         </SidebarMenu>
                     </SidebarGroupContent>
                 </SidebarGroup>
@@ -242,7 +223,7 @@ function AppSidebar({ user, unreadNotifications }) {
  * page background.
  */
 export default function AuthenticatedLayout({ title, description, actions, back, surface = false, children, className }) {
-    const { auth, flash, unreadNotifications } = usePage().props;
+    const { auth, flash, navigation, unreadNotifications } = usePage().props;
     const [expanded, setExpanded] = useState(readSidebarExpanded);
     const headerRef = useRef(null);
 
@@ -282,7 +263,7 @@ export default function AuthenticatedLayout({ title, description, actions, back,
                 onOpenChange={setExpanded}
                 style={{ '--sidebar-width': '14rem' }}
             >
-                <AppSidebar user={auth.user} unreadNotifications={unreadNotifications} />
+                <AppSidebar user={auth.user} navigation={navigation} />
 
                 <SidebarInset className={cn('min-w-0', surface ? 'bg-background' : 'bg-muted/40')}>
                     <div className="sticky top-0 z-30 grid h-14 shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 border-b bg-background px-3 md:grid-cols-[1fr_minmax(0,40rem)_1fr] md:px-6">
