@@ -179,15 +179,14 @@ class SubmissionController extends Controller
                 'maxLinks' => AttachmentService::MAX_LINKS,
                 'maxFiles' => AttachmentService::MAX_FILES,
                 'maxFileBytes' => AttachmentService::MAX_FILE_KB * 1024,
-                'maxTotalBytes' => AttachmentService::MAX_TOTAL_BYTES,
             ],
         ];
     }
 
     /**
-     * Attachment rules, the same for submit and resubmit: 1 to 10 Google
-     * Workspace links, OR one or more .pdf/.docx/.xlsx files of up to 10 MB
-     * each and 100 MB in total. Never both.
+     * Attachment rules, the same for submit and resubmit: 1 to 5 Google
+     * Workspace links, OR 1 to 5 .pdf/.docx/.xlsx files of up to 10 MB
+     * each. Never both.
      *
      * @return array<string, mixed>
      */
@@ -218,20 +217,7 @@ class SubmissionController extends Controller
                 },
                 'distinct',
             ],
-            'files' => [
-                'exclude_unless:source_type,file',
-                'required',
-                'array',
-                'max:'.AttachmentService::MAX_FILES,
-                function (string $attribute, mixed $value, Closure $fail) {
-                    $total = collect($value)
-                        ->filter(fn ($file) => $file instanceof UploadedFile)
-                        ->sum(fn (UploadedFile $file) => $file->getSize());
-                    if ($total > AttachmentService::MAX_TOTAL_BYTES) {
-                        $fail('The files must be 100 MB or smaller in total.');
-                    }
-                },
-            ],
+            'files' => ['exclude_unless:source_type,file', 'required', 'array', 'max:'.AttachmentService::MAX_FILES],
             'files.*' => [
                 'exclude_unless:source_type,file',
                 'bail',
@@ -259,7 +245,7 @@ class SubmissionController extends Controller
             'links.*.max' => 'This link is too long.',
             'links.*.distinct' => 'This link is already in the list.',
             'files.required' => 'Choose at least one file to upload.',
-            'files.max' => 'You can upload up to '.AttachmentService::MAX_FILES.' files at a time.',
+            'files.max' => 'You can upload up to '.AttachmentService::MAX_FILES.' files.',
             'files.*.required' => 'Choose a file to upload.',
             'files.*.file' => ':attribute could not be uploaded. Each file must be 10 MB or smaller.',
             // PHP rejected the upload before Laravel saw it (over the server's upload limit).

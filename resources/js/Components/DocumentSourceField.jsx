@@ -74,6 +74,7 @@ export default function DocumentSourceField({ form, label = 'Attachments', googl
 
 function LinksInput({ form, clear, googleAccountEmail, limits }) {
     const { data, setData, errors, clearErrors } = form;
+    const [overLimit, setOverLimit] = useState(false);
 
     function change(index, value) {
         setData('links', data.links.map((link, i) => (i === index ? value : link)));
@@ -81,6 +82,10 @@ function LinksInput({ form, clear, googleAccountEmail, limits }) {
     }
 
     function add() {
+        if (data.links.length >= limits.maxLinks) {
+            setOverLimit(true);
+            return;
+        }
         const index = data.links.length;
         setData('links', [...data.links, '']);
         setTimeout(() => document.getElementById(`link-${index}`)?.focus(), 0);
@@ -89,6 +94,7 @@ function LinksInput({ form, clear, googleAccountEmail, limits }) {
     function remove(index) {
         // Row numbers shift, so the per-row server errors no longer line up.
         clear('links');
+        setOverLimit(false);
         setData('links', data.links.filter((_, i) => i !== index));
     }
 
@@ -130,21 +136,13 @@ function LinksInput({ form, clear, googleAccountEmail, limits }) {
                 </div>
             ))}
 
-            <div className="flex items-center justify-between gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={add}
-                    disabled={data.links.length >= limits.maxLinks}
-                >
+            <div>
+                <Button type="button" variant="outline" size="sm" onClick={add}>
                     <PlusIcon data-icon="inline-start" aria-hidden="true" />
                     Add another link
                 </Button>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                    {data.links.length} of {limits.maxLinks}
-                </span>
             </div>
+            {overLimit && <FieldError message={`You can attach up to ${limits.maxLinks} links.`} />}
 
             <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-[13px] leading-relaxed">
                 Before submitting, give the reviewer <strong>Commenter</strong> access and share each file with{' '}
@@ -160,14 +158,12 @@ function FilesInput({ form, clear, limits }) {
     const [notAdded, setNotAdded] = useState([]);
     const [dragging, setDragging] = useState(false);
 
-    const total = data.files.reduce((sum, file) => sum + file.size, 0);
-
     // Same limits as the server, so a file that would be rejected is never sent.
     function add(chosen) {
         clear('source_type', 'files');
         const added = [];
         const problems = [];
-        let size = total;
+        let overLimit = 0;
 
         for (const file of chosen) {
             const isListed = [...data.files, ...added].some((f) => f.name === file.name && f.size === file.size);
@@ -178,15 +174,17 @@ function FilesInput({ form, clear, limits }) {
             } else if (file.size > limits.maxFileBytes) {
                 problems.push(`${file.name} must be ${megabytes(limits.maxFileBytes)} or smaller.`);
             } else if (data.files.length + added.length >= limits.maxFiles) {
-                problems.push(`${file.name} wasn't added: you can upload up to ${limits.maxFiles} files at a time.`);
-            } else if (size + file.size > limits.maxTotalBytes) {
-                problems.push(`${file.name} wasn't added: the files must be ${megabytes(limits.maxTotalBytes)} or smaller in total.`);
+                overLimit++;
             } else {
                 added.push(file);
-                size += file.size;
             }
         }
 
+        if (overLimit) {
+            problems.push(
+                `You can upload up to ${limits.maxFiles} files. ${overLimit} ${overLimit === 1 ? "file wasn't" : "files weren't"} added.`,
+            );
+        }
         setNotAdded(problems);
         if (added.length) setData('files', [...data.files, ...added]);
     }
@@ -237,44 +235,38 @@ function FilesInput({ form, clear, limits }) {
                 <UploadIcon aria-hidden="true" className="mb-1 size-5 text-muted-foreground" />
                 <span className="font-medium">{data.files.length ? 'Add more files' : 'Choose files'} or drag them here</span>
                 <span className="text-xs text-muted-foreground">
-                    PDF, DOCX or XLSX · up to {megabytes(limits.maxFileBytes)} each, {megabytes(limits.maxTotalBytes)} in total
+                    PDF, DOCX or XLSX · up to {megabytes(limits.maxFileBytes)} each
                 </span>
             </button>
 
             {data.files.length > 0 && (
-                <>
-                    <ul className="divide-y rounded-lg border">
-                        {data.files.map((file, index) => {
-                            const fileError = errors[`files.${index}`];
-                            return (
-                                <li
-                                    key={`${file.name}-${file.size}-${file.lastModified}`}
-                                    className={cn('flex items-center gap-3 py-2 pr-1.5 pl-3', fileError && 'bg-destructive/5')}
+                <ul className="divide-y rounded-lg border">
+                    {data.files.map((file, index) => {
+                        const fileError = errors[`files.${index}`];
+                        return (
+                            <li
+                                key={`${file.name}-${file.size}-${file.lastModified}`}
+                                className={cn('flex items-center gap-3 py-2 pr-1.5 pl-3', fileError && 'bg-destructive/5')}
+                            >
+                                <FileIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-medium">{file.name}</span>
+                                    <span className="block text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                                    {fileError && <span className="block text-xs text-destructive">{fileError}</span>}
+                                </span>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`Remove ${file.name}`}
+                                    onClick={() => remove(index)}
                                 >
-                                    <FileIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-sm font-medium">{file.name}</span>
-                                        <span className="block text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
-                                        {fileError && <span className="block text-xs text-destructive">{fileError}</span>}
-                                    </span>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon-sm"
-                                        aria-label={`Remove ${file.name}`}
-                                        onClick={() => remove(index)}
-                                    >
-                                        <XIcon aria-hidden="true" />
-                                    </Button>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                        {data.files.length} {data.files.length === 1 ? 'file' : 'files'} · {formatFileSize(total)} of{' '}
-                        {megabytes(limits.maxTotalBytes)}
-                    </p>
-                </>
+                                    <XIcon aria-hidden="true" />
+                                </Button>
+                            </li>
+                        );
+                    })}
+                </ul>
             )}
 
             {notAdded.map((message) => (

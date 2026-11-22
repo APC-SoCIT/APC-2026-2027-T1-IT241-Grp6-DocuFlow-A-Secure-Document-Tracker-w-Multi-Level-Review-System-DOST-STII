@@ -141,12 +141,12 @@ class AttachmentTest extends TestCase
             'https://docs.google.com/document/d/a/edit',
         ]])->assertSessionHasErrors(['links.1' => 'This link is already in the list.']);
 
-        $eleven = array_map(fn ($i) => "https://docs.google.com/document/d/doc{$i}/edit", range(1, 11));
-        $this->submit(['source_type' => 'link', 'links' => $eleven])
-            ->assertSessionHasErrors(['links' => 'You can attach up to 10 links.']);
-        $this->submit(['source_type' => 'link', 'links' => array_slice($eleven, 0, 10)])
+        $six = array_map(fn ($i) => "https://docs.google.com/document/d/doc{$i}/edit", range(1, 6));
+        $this->submit(['source_type' => 'link', 'links' => $six])
+            ->assertSessionHasErrors(['links' => 'You can attach up to 5 links.']);
+        $this->submit(['source_type' => 'link', 'links' => array_slice($six, 0, 5)])
             ->assertSessionHasNoErrors();
-        $this->assertSame(10, Document::sole()->attachments()->count());
+        $this->assertSame(5, Document::sole()->attachments()->count());
     }
 
     public function test_file_size_and_count_limits(): void
@@ -160,13 +160,9 @@ class AttachmentTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->assertSame(4, Document::sole()->attachments()->count());
 
-        // Over 100 MB in total is not: twelve 9 MB files are 108 MB.
-        $this->submit(['source_type' => 'file', 'files' => array_map(fn ($i) => $this->pdf("part{$i}.pdf", 9 * 1024), range(1, 12))])
-            ->assertSessionHasErrors(['files' => 'The files must be 100 MB or smaller in total.']);
-
-        // No more than 20 files, PHP's upload limit.
-        $this->submit(['source_type' => 'file', 'files' => array_map(fn ($i) => $this->pdf("page{$i}.pdf", 10), range(1, 21))])
-            ->assertSessionHasErrors(['files' => 'You can upload up to 20 files at a time.']);
+        // No more than 5 files.
+        $this->submit(['source_type' => 'file', 'files' => array_map(fn ($i) => $this->pdf("page{$i}.pdf", 10), range(1, 6))])
+            ->assertSessionHasErrors(['files' => 'You can upload up to 5 files.']);
 
         $this->submit(['source_type' => 'file', 'files' => []])
             ->assertSessionHasErrors(['files' => 'Choose at least one file to upload.']);
@@ -204,7 +200,7 @@ class AttachmentTest extends TestCase
                 ->where('document.source_type', 'link')
                 ->where('document.links', ['https://docs.google.com/document/d/v1/edit'])
                 ->where('googleAccountEmail', config('docuflow.google_account_email'))
-                ->where('attachmentLimits.maxLinks', 10));
+                ->where('attachmentLimits.maxLinks', 5));
 
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'file',

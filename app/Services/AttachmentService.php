@@ -13,15 +13,11 @@ use Illuminate\Support\Facades\Storage;
  */
 class AttachmentService
 {
-    public const MAX_LINKS = 10;
+    public const MAX_LINKS = 5;
 
-    // PHP's default max_file_uploads: more files than this are dropped
-    // silently by PHP, so the form and the validation stop at it.
-    public const MAX_FILES = 20;
+    public const MAX_FILES = 5;
 
-    public const MAX_FILE_KB = 10 * 1024;          // 10 MB per file
-
-    public const MAX_TOTAL_BYTES = 100 * 1024 * 1024; // 100 MB per submission
+    public const MAX_FILE_KB = 10 * 1024; // 10 MB per file
 
     public const ALLOWED_HOSTS = ['docs.google.com', 'drive.google.com'];
 
