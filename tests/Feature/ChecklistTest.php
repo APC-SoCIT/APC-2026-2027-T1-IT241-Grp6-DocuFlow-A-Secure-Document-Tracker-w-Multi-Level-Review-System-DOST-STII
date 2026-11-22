@@ -56,7 +56,7 @@ class ChecklistTest extends TestCase
     {
         $this->app->instance(NotificationService::class, new class extends NotificationService
         {
-            public function notify(int $userId, Document $document, string $message): Notification
+            public function notify(int $userId, Document $document, string $message, bool $email = false): Notification
             {
                 throw new RuntimeException('Simulated failure while saving.');
             }

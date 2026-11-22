@@ -164,6 +164,21 @@ class SubmissionController extends Controller
     }
 
     /**
+     * Mark Changes Completed: tell the current reviewer that the Google
+     * Workspace files were edited, with an optional note.
+     */
+    public function markChangesCompleted(Request $request, Document $document): RedirectResponse
+    {
+        $validated = $request->validate(['note' => ['nullable', 'string', 'max:500']]);
+
+        if ($blocked = $this->workflow->markChangesCompleted($document, $request->user(), $validated['note'] ?? null)) {
+            $this->deny($blocked);
+        }
+
+        return redirect()->route('documents.show', $document)->with('success', 'The current reviewer was notified.');
+    }
+
+    /**
      * The filled-in form for a cancelled document: the submission form
      * (every field can change) for a cancelled first submission, or the
      * resubmission form (type and first reviewer locked) for a cancelled

@@ -25,6 +25,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class DocumentController extends Controller
 {
+    /**
+     * Activity log rows the history shows as system records, with their titles.
+     */
+    private const SYSTEM_RECORDS = [
+        AuditLog::CHANGES_MARKED_COMPLETED => 'Changes marked completed by the submitter',
+    ];
+
     public function __construct(
         private WorkflowService $workflow,
         private TatService $tat,
@@ -214,6 +221,8 @@ class DocumentController extends Controller
                 && $document->status === Document::STATUS_RETURNED,
             // Cancel Submission: only until the first reviewer opens it.
             'canCancel' => $this->workflow->canCancel($document, $user),
+            // Mark Changes Completed: the submitter of a link document in review.
+            'canMarkChangesCompleted' => $this->workflow->canMarkChangesCompleted($document, $user),
             'cancelledBySubmitter' => $document->status === Document::STATUS_CANCELLED,
             'review' => $this->reviewPanelFor($user, $document),
         ]);
@@ -280,16 +289,22 @@ class DocumentController extends Controller
     }
 
     /**
-     * Revision history and review remarks history, oldest first. Both are
-     * read-only. Each review names what it reviewed: a revision number, or
-     * null for the original submission.
+     * Revision history, review remarks history and system records, oldest
+     * first. All read-only. Each review names what it reviewed: a revision
+     * number, or null for the original submission. System records come from
+     * the document's activity log (audit_logs).
      *
-     * @return array{revisions: list<array<string, mixed>>, reviews: list<array<string, mixed>>}
+     * @return array{revisions: list<array<string, mixed>>, reviews: list<array<string, mixed>>, systemRecords: list<array<string, mixed>>}
      */
     private function historyFor(Document $document): array
     {
         $revisions = $document->revisions()->with(['submitter:id,name', 'attachments'])->orderBy('revision_number')->get();
         $reviews = $document->reviews()->with(['reviewer:id,name', 'revision:id,revision_number'])->orderBy('id')->get();
+        $systemRecords = AuditLog::with('user:id,name')
+            ->where('document_id', $document->id)
+            ->whereIn('action', array_keys(self::SYSTEM_RECORDS))
+            ->orderBy('id')
+            ->get();
 
         return [
             'revisions' => $revisions->map(fn ($revision) => [
@@ -309,6 +324,14 @@ class DocumentController extends Controller
                 'reviewed_at' => $review->created_at,
                 'tat_days' => $review->tat_days,
                 'remarks' => $review->remarks,
+            ])->all(),
+            'systemRecords' => $systemRecords->map(fn (AuditLog $record) => [
+                'id' => $record->id,
+                'action' => $record->action,
+                'title' => self::SYSTEM_RECORDS[$record->action],
+                'by' => $record->user?->name,
+                'at' => $record->created_at,
+                'note' => $record->details['note'] ?? null,
             ])->all(),
         ];
     }

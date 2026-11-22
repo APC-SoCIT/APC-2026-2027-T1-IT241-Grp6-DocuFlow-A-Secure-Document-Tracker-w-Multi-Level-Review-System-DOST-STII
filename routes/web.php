@@ -38,6 +38,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('documents.resubmit');
     Route::post('/documents/{document}/cancel', [SubmissionController::class, 'cancel'])
         ->name('documents.cancel');
+    Route::post('/documents/{document}/changes-completed', [SubmissionController::class, 'markChangesCompleted'])
+        ->name('documents.changes-completed');
     Route::get('/documents/{document}/edit-cancelled', [SubmissionController::class, 'editCancelled'])
         ->name('documents.cancelled.edit');
     Route::post('/documents/{document}/edit-cancelled', [SubmissionController::class, 'updateCancelled'])

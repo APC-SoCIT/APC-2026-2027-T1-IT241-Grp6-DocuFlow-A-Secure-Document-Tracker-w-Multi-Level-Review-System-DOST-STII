@@ -400,6 +400,56 @@ class WorkflowService
     }
 
     /**
+     * Why this person can't mark the changes as completed now, or null when
+     * they can. Only the submitter of a document with Google Workspace links
+     * (edited in place, so there is nothing to resubmit), while it is in review.
+     */
+    public function changesCompletedBlockedReason(Document $document, User $user): ?string
+    {
+        $ref = $document->reference_number;
+        $latest = $document->latestAttachments();
+
+        return match (true) {
+            $document->submitted_by !== $user->id => "Only the submitter can mark the changes on {$ref} as completed.",
+            ! in_array($document->status, self::PENDING_STATUS_BY_LEVEL, true) => "{$ref} is no longer in review. Its status is {$document->statusLabel()}.",
+            $latest->isEmpty() || $latest->contains(fn (Attachment $a) => $a->kind !== Attachment::KIND_LINK) => "Mark Changes Completed is only for documents with Google Workspace links.",
+            default => null,
+        };
+    }
+
+    public function canMarkChangesCompleted(Document $document, User $user): bool
+    {
+        return $this->changesCompletedBlockedReason($document, $user) === null;
+    }
+
+    /**
+     * Mark Changes Completed: the submitter edited the Google Workspace files
+     * in place and tells the current reviewer. Nothing else changes: status,
+     * reviewer, TAT and revision count stay the same. Checked again on the
+     * locked row, in case it was returned or approved a moment ago.
+     *
+     * @return string|null Why it couldn't be marked, or null when it was.
+     */
+    public function markChangesCompleted(Document $document, User $submitter, ?string $note): ?string
+    {
+        return DB::transaction(function () use ($document, $submitter, $note) {
+            $locked = Document::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            if ($blocked = $this->changesCompletedBlockedReason($locked, $submitter)) {
+                return $blocked;
+            }
+
+            $this->audit->record(AuditLog::CHANGES_MARKED_COMPLETED, $submitter, $locked, array_filter(['note' => $note]));
+            $this->notifications->notify(
+                $locked->assigned_reviewer_id,
+                $locked,
+                "{$submitter->name} marked the changes on {$locked->reference_number} as completed.",
+            );
+
+            return null;
+        });
+    }
+
+    /**
      * Send a cancelled first submission again, corrected. Any field may have
      * changed. The reference number stays unless the type changed: then it
      * gets a new one for the new type (the old one is never used again). New

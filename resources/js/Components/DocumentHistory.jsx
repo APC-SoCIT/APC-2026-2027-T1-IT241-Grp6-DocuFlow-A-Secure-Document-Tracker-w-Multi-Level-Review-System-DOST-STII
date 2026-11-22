@@ -3,7 +3,7 @@ import { Card, CardHeader, CardTitle } from '@/Components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/Components/ui/tabs';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { CheckIcon, ChevronsRightIcon, FileTextIcon, Undo2Icon } from 'lucide-react';
+import { CheckIcon, ChevronsRightIcon, FileTextIcon, InfoIcon, Undo2Icon } from 'lucide-react';
 import { useState } from 'react';
 
 const ACTIONS = {
@@ -47,12 +47,73 @@ function Entry({ icon: Icon, iconClassName, title, meta, date, text, onClick }) 
     );
 }
 
+// A reviewer's action and official remarks.
+function ReviewEntry({ review: r, view }) {
+    const action = ACTIONS[r.action] ?? { label: r.action, icon: FileTextIcon, className: 'bg-muted' };
+    return (
+        <Entry
+            icon={action.icon}
+            iconClassName={action.className}
+            title={`${action.label} at Level ${r.review_level}`}
+            meta={`${r.reviewer} · ${reviewedLabel(r.revision_number)}${r.tat_days !== null && r.tat_days !== undefined ? ` · TAT ${days(r.tat_days)}` : ''}`}
+            date={formatDate(r.reviewed_at)}
+            text={r.remarks}
+            onClick={() =>
+                view({
+                    title: `${action.label} at Level ${r.review_level}`,
+                    subtitle: `${r.reviewer} · ${formatDateTime(r.reviewed_at)}`,
+                    facts: [
+                        ['Reviewed', reviewedLabel(r.revision_number)],
+                        ['Review level', `Level ${r.review_level}`],
+                        ['Action', action.label],
+                        ['Reviewer', r.reviewer],
+                        ['TAT', days(r.tat_days)],
+                    ],
+                    notes: [['Official remarks', r.remarks]],
+                })
+            }
+        />
+    );
+}
+
+// Something the system recorded, e.g. the submitter marking changes completed.
+function SystemEntry({ record, view }) {
+    return (
+        <Entry
+            icon={InfoIcon}
+            iconClassName="bg-muted text-muted-foreground"
+            title={record.title}
+            meta={`System${record.by ? ` · ${record.by}` : ''}`}
+            date={formatDate(record.at)}
+            text={record.note}
+            onClick={() =>
+                view({
+                    title: record.title,
+                    subtitle: `System · ${formatDateTime(record.at)}`,
+                    facts: [
+                        ['Recorded by', 'System'],
+                        ['By', record.by],
+                        ['Date', formatDateTime(record.at)],
+                    ],
+                    notes: [['Note', record.note]],
+                })
+            }
+        />
+    );
+}
+
 /**
- * Review remarks history and revision history (read-only), as a compact
+ * Review remarks history (with system records) and revision history (read-only), as a compact
  * timeline in the right column. Each entry opens its full record. The
  * original submission is the document itself, listed below its revisions.
  */
-export default function DocumentHistory({ document, revisions, reviews, originalAttachments, onShowInPreview }) {
+export default function DocumentHistory({ document, revisions, reviews, systemRecords = [], originalAttachments, onShowInPreview }) {
+    // Reviewers' remarks and system records together, newest first.
+    const timeline = [
+        ...reviews.map((review) => ({ kind: 'review', at: review.reviewed_at, review })),
+        ...systemRecords.map((record) => ({ kind: 'system', at: record.at, record })),
+    ].sort((a, b) => new Date(b.at) - new Date(a.at));
+
     // The last opened record stays set while the dialog animates closed.
     const [dialog, setDialog] = useState(null); // see HistoryDialog's `record`
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -63,13 +124,13 @@ export default function DocumentHistory({ document, revisions, reviews, original
 
     return (
         <Card className="gap-3 pb-2">
-            <Tabs defaultValue={reviews.length > 0 ? 'reviews' : 'revisions'} className="gap-3">
+            <Tabs defaultValue={timeline.length > 0 ? 'reviews' : 'revisions'} className="gap-3">
                 <CardHeader className="flex items-center justify-between gap-2">
                     <CardTitle className="text-sm font-semibold">History</CardTitle>
                     <TabsList className="h-7">
                         <TabsTrigger value="reviews" className="px-2 text-xs">
                             Review remarks
-                            <span className="text-muted-foreground tabular-nums">{reviews.length}</span>
+                            <span className="text-muted-foreground tabular-nums">{timeline.length}</span>
                         </TabsTrigger>
                         <TabsTrigger value="revisions" className="px-2 text-xs">
                             Revisions
@@ -79,38 +140,17 @@ export default function DocumentHistory({ document, revisions, reviews, original
                 </CardHeader>
 
                 <TabsContent value="reviews" className="px-2">
-                    {reviews.length === 0 ? (
+                    {timeline.length === 0 ? (
                         <p className="px-2 py-6 text-center text-[13px] text-muted-foreground">No reviews yet.</p>
                     ) : (
                         <ol>
-                            {[...reviews].reverse().map((r) => {
-                                const action = ACTIONS[r.action] ?? { label: r.action, icon: FileTextIcon, className: 'bg-muted' };
-                                return (
-                                    <Entry
-                                        key={r.id}
-                                        icon={action.icon}
-                                        iconClassName={action.className}
-                                        title={`${action.label} at Level ${r.review_level}`}
-                                        meta={`${r.reviewer} · ${reviewedLabel(r.revision_number)}${r.tat_days !== null && r.tat_days !== undefined ? ` · TAT ${days(r.tat_days)}` : ''}`}
-                                        date={formatDate(r.reviewed_at)}
-                                        text={r.remarks}
-                                        onClick={() =>
-                                            view({
-                                                title: `${action.label} at Level ${r.review_level}`,
-                                                subtitle: `${r.reviewer} · ${formatDateTime(r.reviewed_at)}`,
-                                                facts: [
-                                                    ['Reviewed', reviewedLabel(r.revision_number)],
-                                                    ['Review level', `Level ${r.review_level}`],
-                                                    ['Action', action.label],
-                                                    ['Reviewer', r.reviewer],
-                                                    ['TAT', days(r.tat_days)],
-                                                ],
-                                                notes: [['Official remarks', r.remarks]],
-                                            })
-                                        }
-                                    />
-                                );
-                            })}
+                            {timeline.map((item) =>
+                                item.kind === 'system' ? (
+                                    <SystemEntry key={`system-${item.record.id}`} record={item.record} view={view} />
+                                ) : (
+                                    <ReviewEntry key={`review-${item.review.id}`} review={item.review} view={view} />
+                                ),
+                            )}
                         </ol>
                     )}
                 </TabsContent>

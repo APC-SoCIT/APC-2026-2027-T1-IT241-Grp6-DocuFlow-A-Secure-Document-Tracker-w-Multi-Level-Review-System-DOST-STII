@@ -1,5 +1,5 @@
 import AttachmentList from '@/Components/AttachmentList';
-import CancelSubmission from '@/Components/CancelSubmission';
+import CancelSubmission, { MarkChangesCompleted } from '@/Components/CancelSubmission';
 import DocumentHistory from '@/Components/DocumentHistory';
 import DocumentPreview from '@/Components/DocumentPreview';
 import ReturnNotice from '@/Components/ReturnNotice';
@@ -29,10 +29,12 @@ export default function Show({
     document,
     revisions,
     reviews,
+    systemRecords,
     originalAttachments,
     lastReturn,
     canResubmit,
     canCancel,
+    canMarkChangesCompleted,
     cancelledBySubmitter,
     review,
 }) {
@@ -63,7 +65,10 @@ export default function Show({
                         <Link href={route('documents.resubmit.edit', document.id)}>Resubmit</Link>
                     </Button>
                 ) : (
-                    canCancel && <CancelSubmission documentId={document.id} />
+                    <>
+                        {canMarkChangesCompleted && <MarkChangesCompleted documentId={document.id} />}
+                        {canCancel && <CancelSubmission documentId={document.id} />}
+                    </>
                 )
             }
         >
@@ -151,6 +156,7 @@ export default function Show({
                         document={document}
                         revisions={revisions}
                         reviews={reviews}
+                        systemRecords={systemRecords}
                         originalAttachments={originalAttachments}
                         onShowInPreview={showInPreview}
                     />

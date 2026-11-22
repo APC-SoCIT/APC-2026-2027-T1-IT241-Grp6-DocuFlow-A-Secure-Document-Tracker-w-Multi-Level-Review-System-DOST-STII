@@ -6,11 +6,16 @@ use App\Models\Document;
 use App\Models\Notification;
 
 /**
- * In-system notifications only: the prototype sends no email.
+ * In-system notifications. No email is sent yet.
  */
 class NotificationService
 {
-    public function notify(int $userId, Document $document, string $message): Notification
+    /**
+     * @param  bool  $email  Whether this notification should also go out by
+     *                       email. Recorded at each call site for when email
+     *                       sending is added; nothing is emailed yet.
+     */
+    public function notify(int $userId, Document $document, string $message, bool $email = false): Notification
     {
         return $document->notifications()->create([
             'user_id' => $userId,
