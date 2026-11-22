@@ -348,7 +348,7 @@ class DocumentWorkflowTest extends TestCase
         $document = $this->submit();
 
         $this->act($this->l1b, $document, ['action' => 'return', 'remarks' => 'x'])
-            ->assertSessionHas('error', "{$document->reference_number} is not assigned to you for review.");
+            ->assertSessionHas('error', 'This document is no longer waiting for your review.');
         $this->act($this->source, $document, ['action' => 'return', 'remarks' => 'x'])
             ->assertSessionHas('error');
         $this->assertSame(Document::STATUS_PENDING_L1, $document->fresh()->status);

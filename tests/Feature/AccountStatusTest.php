@@ -184,7 +184,7 @@ class AccountStatusTest extends TestCase
             'action' => 'forward',
             'remarks' => 'Reviewed.',
             'l2_reviewer_id' => $this->l2b->id,
-        ])->assertSessionHasErrors(['l2_reviewer_id' => 'Select a valid Section Head (L2).']);
+        ])->assertSessionHasErrors(['l2_reviewer_id' => 'The selected Section Head (L2) is no longer active. Please select another.']);
 
         $this->assertSame(Document::STATUS_PENDING_L1, $document->fresh()->status);
     }

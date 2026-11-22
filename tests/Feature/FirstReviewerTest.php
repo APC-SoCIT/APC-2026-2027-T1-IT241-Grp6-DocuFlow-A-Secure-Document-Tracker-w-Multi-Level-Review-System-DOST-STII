@@ -132,7 +132,7 @@ class FirstReviewerTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('review.level', 2)
                 ->where('document.review_level', 2)
-                ->where('review.l3ReviewerName', $this->l3->name));
+                ->where('review.l3Reviewer.name', $this->l3->name));
         $this->act($this->l2b, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id])
             ->assertSessionHasErrors('action');
         $this->act($this->l2b, $document, ['action' => 'endorse'])->assertSessionHasNoErrors();

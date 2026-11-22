@@ -148,6 +148,6 @@ class ChecklistTest extends TestCase
         $level($this->l1)->assertInertia(fn ($page) => $page->where('review', null));
         $level($this->l2)->assertInertia(fn ($page) => $page
             ->where('review.level', 2)
-            ->where('review.l3ReviewerName', $this->l3->name));
+            ->where('review.l3Reviewer.name', $this->l3->name));
     }
 }

@@ -19,7 +19,16 @@ import { useForm } from '@inertiajs/react';
 import { Loader2Icon } from 'lucide-react';
 import { useState } from 'react';
 
-const FINAL = 'Your review is recorded and can’t be changed afterwards.';
+const FINAL = 'Your review will be recorded and cannot be changed afterwards.';
+
+// "Name (email)" in bold, for the confirmation texts.
+function Person({ person }) {
+    return (
+        <strong className="text-foreground">
+            {person.name} ({person.email})
+        </strong>
+    );
+}
 
 // Same wording as the server-side validation messages.
 const MESSAGES = {
@@ -27,36 +36,50 @@ const MESSAGES = {
     l2_reviewer_id: 'Select a Section Head (L2) to forward to.',
 };
 
-// Button label, label while saving, button variant and confirm text per action.
-function actionConfig(action, { l2Name, l3Name }) {
+// Button label, label while saving, button variant and confirm text per
+// action. The confirm button is named after the action.
+function actionConfig(action, { l2, l3, submitterName }) {
     return {
         return: {
             label: 'Return',
             busy: 'Returning…',
             variant: 'return',
             title: 'Return this document?',
-            description: `It goes back to the Document Source with your remarks. ${FINAL}`,
+            description: (
+                <>
+                    This document will be returned to <strong className="text-foreground">{submitterName}</strong>. After it
+                    is resubmitted, it restarts at its first review level with the same first reviewer. {FINAL}
+                </>
+            ),
         },
         forward: {
             label: 'Forward',
             busy: 'Forwarding…',
             variant: 'default',
             title: 'Forward to the Section Head (L2)?',
-            description: `${l2Name ?? 'The selected Section Head (L2)'} becomes the Level 2 reviewer. ${FINAL}`,
+            description: (
+                <>
+                    {FINAL} This document will go to {l2 ? <Person person={l2} /> : 'the selected Section Head (L2)'}.
+                </>
+            ),
         },
         endorse: {
             label: 'Endorse',
             busy: 'Endorsing…',
             variant: 'default',
             title: 'Endorse to the Division Chief (L3)?',
-            description: `${l3Name ?? 'The Division Chief (L3)'} becomes the Level 3 reviewer. ${FINAL}`,
+            description: (
+                <>
+                    {FINAL} This document will go to {l3 ? <Person person={l3} /> : 'the Division Chief (L3)'}.
+                </>
+            ),
         },
         approve: {
             label: 'Approve',
             busy: 'Approving…',
             variant: 'approve',
             title: 'Approve this document?',
-            description: `Its status becomes Approved - Complete. ${FINAL}`,
+            description: `${FINAL} The document will be marked Approved - Complete.`,
         },
     }[action];
 }
@@ -67,7 +90,7 @@ const NEXT_ACTION = { 1: 'forward', 2: 'endorse', 3: 'approve' };
  * The review form's state, shared by the review card (official remarks, L2
  * choice) and the action buttons in the page header.
  * L1 = Return or Forward (to a chosen L2). L2 = Return or Endorse (to the
- * one seeded L3). L3 = Return or Approve. Every action asks for
+ * active Division Chief). L3 = Return or Approve. Every action asks for
  * confirmation first, since reviews are final. `review` is null when this
  * person can't review the document.
  */
@@ -84,8 +107,9 @@ export function useReview(documentId, review) {
     const [submitted, setSubmitted] = useState(null);
 
     const names = {
-        l2Name: review?.l2Reviewers?.find((r) => String(r.id) === data.l2_reviewer_id)?.name,
-        l3Name: review?.l3ReviewerName,
+        l2: review?.l2Reviewers?.find((r) => String(r.id) === data.l2_reviewer_id),
+        l3: review?.l3Reviewer,
+        submitterName: review?.submitterName,
     };
 
     // Catch empty fields before asking for confirmation.
@@ -142,9 +166,16 @@ export function ReviewActions({ controller }) {
     function actionButton(action) {
         const config = actionConfig(action, names);
         const busy = form.processing && submitted === action;
+        // Forward or Endorse with nobody to send it to; Return always works.
+        const unavailable = action !== 'return' && Boolean(review.unavailable);
 
         return (
-            <Button variant={config.variant} disabled={form.processing} onClick={() => start(action)}>
+            <Button
+                variant={config.variant}
+                disabled={form.processing || unavailable}
+                title={unavailable ? review.unavailable : undefined}
+                onClick={() => start(action)}
+            >
                 {busy && <Loader2Icon className="animate-spin" aria-hidden="true" />}
                 {busy ? config.busy : config.label}
             </Button>
@@ -204,7 +235,13 @@ export default function ReviewPanel({ controller }) {
                     <FieldError message={errors.remarks} />
                 </div>
 
-                {review.level === 1 && (
+                {review.unavailable && (
+                    <p role="alert" className="rounded-lg bg-status-returned-bg px-3.5 py-3 text-[13px] text-status-returned">
+                        {review.unavailable}. You can still return the document.
+                    </p>
+                )}
+
+                {review.level === 1 && review.l2Reviewers.length > 0 && (
                     <div className="grid gap-2">
                         <Label htmlFor="l2_reviewer_id" className="text-[13px]">
                             Forward to Section Head (L2)
@@ -218,7 +255,7 @@ export default function ReviewPanel({ controller }) {
                                     <SelectLabel>Section Heads (L2)</SelectLabel>
                                     {review.l2Reviewers.map((reviewer) => (
                                         <SelectItem key={reviewer.id} value={String(reviewer.id)} className={optionClassName}>
-                                            <ReviewerOption name={reviewer.name} />
+                                            <ReviewerOption name={reviewer.name} email={reviewer.email} />
                                         </SelectItem>
                                     ))}
                                 </SelectGroup>

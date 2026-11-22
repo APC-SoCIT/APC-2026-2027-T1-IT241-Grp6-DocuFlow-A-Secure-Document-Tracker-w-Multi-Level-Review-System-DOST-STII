@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Exceptions\ActionBlocked;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentRevision;
 use App\Models\Review;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
@@ -56,6 +58,22 @@ class WorkflowService
     ];
 
     public const NO_AVAILABLE_REVIEWER = 'No available reviewer';
+
+    public const NO_AVAILABLE_L2 = 'No available Section Head (L2)';
+
+    public const NO_AVAILABLE_L3 = 'No available Division Chief (L3)';
+
+    public const NO_LONGER_WAITING = 'This document is no longer waiting for your review.';
+
+    /**
+     * The audit log action for each review action.
+     */
+    private const REVIEW_AUDIT_ACTIONS = [
+        Review::ACTION_RETURN => AuditLog::REVIEW_RETURN,
+        Review::ACTION_FORWARD => AuditLog::REVIEW_FORWARD,
+        Review::ACTION_ENDORSE => AuditLog::REVIEW_ENDORSE,
+        Review::ACTION_APPROVE => AuditLog::REVIEW_APPROVE,
+    ];
 
     public function __construct(
         private TatService $tat,
@@ -177,13 +195,15 @@ class WorkflowService
     }
 
     /**
-     * The one active L3. Endorse picks it automatically (no dropdown).
+     * The active Division Chief (L3). Endorse picks it automatically (no
+     * dropdown). Never the reviewer or the submitter.
      */
     public function divisionChiefFor(Document $document, User $reviewer): ?User
     {
         return User::active()->where('role', User::ROLE_L3)
             ->whereKeyNot([$reviewer->id, $document->submitted_by])
-            ->first();
+            ->orderBy('id')
+            ->first(['id', 'name', 'email']);
     }
 
     /**
@@ -656,15 +676,40 @@ class WorkflowService
     }
 
     /**
-     * Record a review action with its TAT, move the document on,
-     * and notify whoever is next. Returns the confirmation message.
+     * Record a review action with its TAT, move the document on, and notify
+     * whoever is next. Returns the confirmation message.
+     *
+     * The document is locked and checked again first: another tab, or
+     * another person, may have acted on it a moment ago.
+     *
+     * @throws ActionBlocked When the document is no longer waiting for this reviewer.
+     * @throws ValidationException When the next reviewer is no longer available.
      */
     public function review(Document $document, User $reviewer, string $action, string $remarks, ?int $l2ReviewerId = null): string
     {
-        $level = $document->current_review_level;
-        $tatDays = $this->tat->daysSinceAssignment($document);
+        return DB::transaction(function () use ($document, $reviewer, $action, $remarks, $l2ReviewerId) {
+            $locked = Document::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            if (! $this->isAwaitingReviewBy($locked, $reviewer)) {
+                throw new ActionBlocked(self::NO_LONGER_WAITING);
+            }
+            $document->setRawAttributes($locked->getAttributes(), true);
 
-        return DB::transaction(function () use ($document, $reviewer, $level, $action, $remarks, $l2ReviewerId, $tatDays) {
+            $level = $document->current_review_level;
+            if (! in_array($action, $this->actionsFor($level), true)) {
+                throw ValidationException::withMessages(['action' => 'That action is not available at this review level.']);
+            }
+
+            // Who it goes to next, checked now: they may have been disabled meanwhile.
+            $next = match ($action) {
+                Review::ACTION_FORWARD => $this->forwardOptionsFor($document, $reviewer)->firstWhere('id', $l2ReviewerId)
+                    ?? throw ValidationException::withMessages(['l2_reviewer_id' => $this->forwardOptionsFor($document, $reviewer)->isEmpty()
+                        ? self::NO_AVAILABLE_L2
+                        : 'The selected Section Head (L2) is no longer active. Please select another.']),
+                Review::ACTION_ENDORSE => $this->divisionChiefFor($document, $reviewer)
+                    ?? throw ValidationException::withMessages(['action' => self::NO_AVAILABLE_L3]),
+                default => null,
+            };
+
             // The review is of the latest submission: the original until the
             // document is resubmitted, then its latest revision. Never both.
             $revision = $document->latestRevision();
@@ -675,23 +720,36 @@ class WorkflowService
                 'review_level' => $level,
                 'remarks' => $remarks,
                 'action' => $action,
-                'tat_days' => $tatDays,
+                'tat_days' => $this->tat->daysSinceAssignment($document),
             ]);
 
+            $this->audit->record(self::REVIEW_AUDIT_ACTIONS[$action], $reviewer, $document, array_filter([
+                'review_level' => $level,
+                'revision_number' => $revision?->revision_number,
+                'next_reviewer_id' => $next?->id,
+            ], fn ($value) => $value !== null));
+
             return match ($action) {
-                Review::ACTION_RETURN => $this->returnToSource($document, $reviewer, $level),
-                Review::ACTION_FORWARD => $this->assignNextLevel($document, $reviewer, User::findOrFail($l2ReviewerId), 'forwarded'),
-                Review::ACTION_ENDORSE => $this->assignNextLevel(
-                    $document,
-                    $reviewer,
-                    $this->divisionChiefFor($document, $reviewer) ?? throw ValidationException::withMessages([
-                        'action' => 'There is no Division Chief (L3) account to endorse to.',
-                    ]),
-                    'endorsed',
-                ),
+                Review::ACTION_RETURN => $this->returnToSource($document, $reviewer, $level, $remarks, $revision),
+                Review::ACTION_FORWARD => $this->assignNextLevel($document, $reviewer, $next, 'forwarded'),
+                Review::ACTION_ENDORSE => $this->assignNextLevel($document, $reviewer, $next, 'endorsed'),
                 Review::ACTION_APPROVE => $this->approve($document, $reviewer),
             };
         });
+    }
+
+    /**
+     * Who a Level 1 reviewer can forward to: the active Section Heads (L2),
+     * never the reviewer or the submitter (Self-Review Restriction).
+     *
+     * @return Collection<int, User>
+     */
+    public function forwardOptionsFor(Document $document, User $reviewer): Collection
+    {
+        return User::active()->where('role', User::ROLE_L2)
+            ->whereKeyNot([$reviewer->id, $document->submitted_by])
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
     }
 
     private function approve(Document $document, User $reviewer): string
@@ -703,6 +761,7 @@ class WorkflowService
             'assigned_at' => null,
         ]);
 
+        // In-system only.
         $this->notifications->notify(
             $document->submitted_by,
             $document,
@@ -712,7 +771,11 @@ class WorkflowService
         return "{$document->reference_number} approved.";
     }
 
-    private function returnToSource(Document $document, User $reviewer, int $level): string
+    /**
+     * Back to the submitter, with the remarks. The reviewers who already
+     * passed this submission on are told too (in-system only).
+     */
+    private function returnToSource(Document $document, User $reviewer, int $level, string $remarks, ?DocumentRevision $revision): string
     {
         $document->update([
             'status' => Document::STATUS_RETURNED,
@@ -721,18 +784,37 @@ class WorkflowService
             'assigned_at' => null,
         ]);
 
+        $ref = $document->reference_number;
         $this->notifications->notify(
             $document->submitted_by,
             $document,
-            "{$reviewer->name} returned {$document->reference_number} at Level {$level}. Review the remarks and resubmit.",
+            "{$reviewer->name} returned {$ref} at Level {$level}: {$remarks}",
+            email: true,
         );
 
-        return "{$document->reference_number} returned to the Document Source.";
+        // The reviews of this submission (since it was last submitted).
+        $earlierReviewers = Review::query()
+            ->when($revision, fn ($q) => $q->where('revision_id', $revision->id), fn ($q) => $q->where('document_id', $document->id))
+            ->where('reviewer_id', '!=', $reviewer->id)
+            ->whereIn('action', [Review::ACTION_FORWARD, Review::ACTION_ENDORSE])
+            ->distinct()
+            ->pluck('reviewer_id');
+        foreach ($earlierReviewers as $earlierReviewerId) {
+            $this->notifications->notify($earlierReviewerId, $document, "{$ref} was returned by {$reviewer->name}: {$remarks}");
+        }
+
+        return "{$ref} returned to the Document Source.";
     }
 
+    /**
+     * Forward or Endorse: the next reviewer gets it (and an email later);
+     * the submitter is told in-system, with a reminder to share a Google
+     * Workspace file with the new reviewer.
+     */
     private function assignNextLevel(Document $document, User $reviewer, User $nextReviewer, string $verb): string
     {
         $nextLevel = $document->current_review_level + 1;
+        $ref = $document->reference_number;
 
         $document->update([
             'status' => $this->pendingStatusFor($nextLevel),
@@ -745,9 +827,18 @@ class WorkflowService
         $this->notifications->notify(
             $nextReviewer->id,
             $document,
-            "{$reviewer->name} {$verb} {$document->reference_number} to you for Level {$nextLevel} review.",
+            "{$reviewer->name} {$verb} {$ref} to you for Level {$nextLevel} review.",
+            email: true,
         );
 
-        return "{$document->reference_number} {$verb} to {$nextReviewer->name}.";
+        $hasLinks = $document->latestAttachments()->contains(fn (Attachment $a) => $a->isLink());
+        $this->notifications->notify(
+            $document->submitted_by,
+            $document,
+            "{$reviewer->name} {$verb} {$ref} to {$nextReviewer->name} for Level {$nextLevel} review."
+                .($hasLinks ? " Please give {$nextReviewer->name} Commenter access to the Google Workspace file." : ''),
+        );
+
+        return "{$ref} {$verb} to {$nextReviewer->name}.";
     }
 }

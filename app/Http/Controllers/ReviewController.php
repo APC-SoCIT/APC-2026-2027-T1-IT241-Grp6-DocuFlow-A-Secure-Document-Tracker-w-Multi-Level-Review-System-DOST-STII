@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ActionBlocked;
 use App\Models\Document;
 use App\Models\User;
 use App\Services\WorkflowService;
@@ -23,21 +24,18 @@ class ReviewController extends Controller
     public function store(Request $request, Document $document): RedirectResponse
     {
         $reviewer = $request->user();
-        $level = $document->current_review_level;
 
         // Self-Review Restriction: never review your own submission.
         if ($document->submitted_by === $reviewer->id) {
             $this->deny("Self-Review Restriction: you can't review {$document->reference_number} because you submitted it.");
         }
 
-        if ($document->status !== $this->workflow->pendingStatusFor($level)) {
-            $this->deny("{$document->reference_number} is no longer waiting for review. Its status is {$document->statusLabel()}.");
+        // Already acted on (e.g. in another tab), returned, cancelled, or never theirs.
+        if (! $this->workflow->isAwaitingReviewBy($document, $reviewer)) {
+            $this->deny(WorkflowService::NO_LONGER_WAITING);
         }
 
-        if ($document->assigned_reviewer_id !== $reviewer->id) {
-            $this->deny("{$document->reference_number} is not assigned to you for review.");
-        }
-
+        $level = $document->current_review_level;
         $validated = $request->validate([
             'action' => ['required', Rule::in($this->workflow->actionsFor($level))],
             // Every action needs the reviewer's official remarks.
@@ -47,7 +45,7 @@ class ReviewController extends Controller
                 'bail',
                 'required',
                 Rule::notIn([$reviewer->id, $document->submitted_by]),
-                Rule::exists('users', 'id')->where('role', User::ROLE_L2)->where('is_active', true),
+                Rule::exists('users', 'id')->where('role', User::ROLE_L2),
             ],
         ], [
             'action.in' => 'That action is not available at this review level.',
@@ -57,13 +55,19 @@ class ReviewController extends Controller
             'l2_reviewer_id.exists' => 'Select a valid Section Head (L2).',
         ]);
 
-        $message = $this->workflow->review(
-            $document,
-            $reviewer,
-            $validated['action'],
-            $validated['remarks'],
-            isset($validated['l2_reviewer_id']) ? (int) $validated['l2_reviewer_id'] : null,
-        );
+        // The service checks again with the document locked, and that the
+        // next reviewer is still active.
+        try {
+            $message = $this->workflow->review(
+                $document,
+                $reviewer,
+                $validated['action'],
+                $validated['remarks'],
+                isset($validated['l2_reviewer_id']) ? (int) $validated['l2_reviewer_id'] : null,
+            );
+        } catch (ActionBlocked $blocked) {
+            $this->deny($blocked->getMessage());
+        }
 
         return redirect()->route('reviews.index')->with('success', $message);
     }

@@ -381,22 +381,25 @@ class DocumentController extends Controller
         if (! $this->workflow->isAwaitingReviewBy($document, $user)) {
             return null;
         }
+        $level = $document->current_review_level;
+        $l3 = $level === 2 ? $this->workflow->divisionChiefFor($document, $user) : null;
 
         return [
-            'level' => $document->current_review_level,
+            'level' => $level,
             // A duplicate warning the submitter saw and submitted anyway.
             'duplicateWarning' => $document->duplicate_warning,
+            // Named in the Return confirmation.
+            'submitterName' => $document->submitter->name,
             // Every active L2, minus this reviewer and the submitter (Self-Review Restriction).
-            'l2Reviewers' => $document->current_review_level === 1
-                ? User::active()->where('role', User::ROLE_L2)
-                    ->whereKeyNot([$user->id, $document->submitted_by])
-                    ->orderBy('name')
-                    ->get(['id', 'name'])
-                : [],
-            // Endorse goes to the one seeded L3; shown so the L2 knows who.
-            'l3ReviewerName' => $document->current_review_level === 2
-                ? $this->workflow->divisionChiefFor($document, $user)?->name
-                : null,
+            'l2Reviewers' => $level === 1 ? $this->workflow->forwardOptionsFor($document, $user) : [],
+            // Endorse goes to the active Division Chief; shown so the L2 knows who.
+            'l3Reviewer' => $level === 2 ? $l3?->only(['id', 'name', 'email']) : null,
+            // Why Forward or Endorse can't be used now (Return still can).
+            'unavailable' => match (true) {
+                $level === 1 && $this->workflow->forwardOptionsFor($document, $user)->isEmpty() => WorkflowService::NO_AVAILABLE_L2,
+                $level === 2 && $l3 === null => WorkflowService::NO_AVAILABLE_L3,
+                default => null,
+            },
         ];
     }
 }
