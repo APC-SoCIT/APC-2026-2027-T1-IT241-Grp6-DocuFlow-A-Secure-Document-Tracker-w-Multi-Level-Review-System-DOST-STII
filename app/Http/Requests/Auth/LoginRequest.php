@@ -2,7 +2,9 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Models\AuditLog;
 use App\Models\User;
+use App\Services\AuditService;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -56,6 +58,8 @@ class LoginRequest extends FormRequest
         /** @var User $user */
         $user = Auth::getLastAttempted();
         if (! $user->is_active) {
+            app(AuditService::class)->record(AuditLog::LOGIN_BLOCKED, $user, details: ['reason' => 'account_disabled']);
+
             throw ValidationException::withMessages([
                 'email' => $user->isSuperAdmin()
                     ? 'Your account is disabled. Please contact DOST-STII IT.'
