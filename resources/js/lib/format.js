@@ -13,6 +13,14 @@ export function formatTime(value) {
     return new Date(value).toLocaleTimeString('en-PH', { timeStyle: 'short' });
 }
 
+// "512 KB", "9.4 MB".
+export function formatFileSize(bytes) {
+    if (bytes === null || bytes === undefined) return null;
+    return bytes < 1024 * 1024
+        ? `${Math.max(1, Math.round(bytes / 1024))} KB`
+        : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
 const RELATIVE_UNITS = [
     ['year', 365 * 24 * 3600],
     ['month', 30 * 24 * 3600],

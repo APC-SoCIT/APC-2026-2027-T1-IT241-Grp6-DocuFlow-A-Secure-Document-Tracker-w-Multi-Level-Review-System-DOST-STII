@@ -46,7 +46,7 @@ class ChecklistTest extends TestCase
         return [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
             'l1_reviewer_id' => $this->l1->id,
             ...$overrides,
         ];
@@ -106,8 +106,9 @@ class ChecklistTest extends TestCase
     {
         $this->actingAs($this->source)->post(route('documents.store'), $this->submitPayload([
             'source_type' => 'file',
-            'file' => UploadedFile::fake()->create('setup.exe', 100, 'application/x-msdownload'),
-        ]))->assertSessionHasErrors(['file' => 'The file must be a PDF, DOCX or XLSX file.']);
+            'links' => [],
+            'files' => [UploadedFile::fake()->create('setup.exe', 100, 'application/x-msdownload')],
+        ]))->assertSessionHasErrors(['files.0' => 'setup.exe must be a PDF, DOCX or XLSX file.']);
 
         $this->assertSame(0, Document::count());
     }

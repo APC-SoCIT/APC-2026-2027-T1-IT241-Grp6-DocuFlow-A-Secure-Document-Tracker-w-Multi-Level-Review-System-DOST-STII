@@ -175,15 +175,3 @@
   --color-action-approve-hover: var(--action-approve-hover);
   --color-action-return: var(--action-return);
 }
-
-/* docx-preview: theme backdrop behind the white pages, no page shadows. */
-.docx-preview-host .docx-wrapper {
-  background: var(--muted);
-  padding: 24px;
-}
-
-.docx-preview-host .docx-wrapper > section.docx {
-  box-shadow: none;
-  border: 1px solid var(--border);
-  margin-bottom: 24px;
-}

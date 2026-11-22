@@ -49,7 +49,7 @@ class ReviewStateTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
             'l1_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::latest('id')->firstOrFail();
@@ -90,7 +90,7 @@ class ReviewStateTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
             'l1_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::latest('id')->firstOrFail();
@@ -100,7 +100,7 @@ class ReviewStateTest extends TestCase
 
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x2/edit',
+            'links' => ['https://docs.google.com/document/d/x2/edit'],
             'change_note' => 'Fixed.',
         ])->assertSessionHasNoErrors();
         $this->assertSame('new', $this->state($document));

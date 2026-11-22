@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Attachment;
 use App\Models\Document;
 use App\Models\DocumentRevision;
 use App\Models\Notification;
@@ -72,11 +73,17 @@ class DemoSeederTest extends TestCase
             $resubmitted->assigned_reviewer_id,
         );
 
-        // Every document has a stored, well-formed file.
-        foreach (Document::all() as $document) {
-            Storage::assertExists($document->file_path);
-            $bytes = Storage::get($document->file_path);
-            $extension = pathinfo($document->file_path, PATHINFO_EXTENSION);
+        // Every submission (original and revision) has one stored, well-formed
+        // file, with its size and hash.
+        $this->assertSame(0, Document::doesntHave('attachments')->count());
+        $this->assertSame(0, DocumentRevision::doesntHave('attachments')->count());
+        foreach (Attachment::all() as $attachment) {
+            Storage::assertExists($attachment->file_path);
+            $bytes = Storage::get($attachment->file_path);
+            $extension = $attachment->extension();
+            $this->assertSame(strlen($bytes), $attachment->file_size);
+            $this->assertSame(hash('sha256', $bytes), $attachment->hash);
+            $document = $attachment->document;
 
             if ($extension === 'pdf') {
                 $this->assertStringStartsWith('%PDF-', $bytes);

@@ -36,6 +36,7 @@ class WorkflowService
     public function __construct(
         private TatService $tat,
         private NotificationService $notifications,
+        private AttachmentService $attachments,
     ) {}
 
     /**
@@ -113,28 +114,25 @@ class WorkflowService
 
     /**
      * First submission: new reference number, assigned to the chosen L1 at
-     * Level 1. The link or file is the original, on the document row; no
-     * revision is made until the document is resubmitted.
+     * Level 1. The links or files are the original submission's attachments;
+     * no revision is made until the document is resubmitted.
+     *
+     * @param  list<array<string, mixed>>  $attachments  Rows from AttachmentService.
      */
     public function submit(
         User $submitter,
         string $documentType,
         ?string $otherType,
         ?string $description,
-        ?string $link,
-        ?string $filePath,
+        array $attachments,
         int $l1ReviewerId,
-        ?string $fileName = null,
     ): Document {
-        return DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $link, $filePath, $l1ReviewerId, $fileName) {
+        return $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $attachments, $l1ReviewerId) {
             $document = Document::create([
                 'reference_number' => $this->nextReferenceNumber($documentType),
                 'description' => $description,
                 'document_type' => $documentType,
                 'document_type_other' => $documentType === 'Other' ? $otherType : null,
-                'google_workspace_link' => $link,
-                'file_path' => $filePath,
-                'file_name' => $filePath === null ? null : $fileName,
                 'submitted_at' => now(),
                 'status' => Document::STATUS_PENDING_L1,
                 'review_state' => Document::REVIEW_STATE_NEW,
@@ -144,6 +142,10 @@ class WorkflowService
                 'assigned_at' => now(),
             ]);
 
+            foreach ($attachments as $attachment) {
+                $document->attachments()->create($attachment);
+            }
+
             $this->notifications->notify(
                 $l1ReviewerId,
                 $document,
@@ -151,26 +153,29 @@ class WorkflowService
             );
 
             return $document;
-        });
+        }));
     }
 
     /**
      * Resubmission: same reference number, new revision (1, 2, 3...) with its
-     * own link or file, back to the same L1, reset to Level 1. The original
-     * submission and the Date Submitted don't change.
+     * own links or files, back to the same L1, reset to Level 1. The original
+     * submission, its attachments and the Date Submitted don't change.
+     *
+     * @param  list<array<string, mixed>>  $attachments  Rows from AttachmentService.
      */
-    public function resubmit(Document $document, User $submitter, ?string $link, ?string $filePath, string $changeNote, int $l1ReviewerId, ?string $fileName = null): void
+    public function resubmit(Document $document, User $submitter, array $attachments, string $changeNote, int $l1ReviewerId): void
     {
-        DB::transaction(function () use ($document, $submitter, $link, $filePath, $changeNote, $l1ReviewerId, $fileName) {
+        $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $l1ReviewerId) {
             $revisionNumber = $document->revisions()->count() + 1;
-            $document->revisions()->create([
+            $revision = $document->revisions()->create([
                 'revision_number' => $revisionNumber,
                 'change_note' => $changeNote,
-                'google_workspace_link' => $link,
-                'file_path' => $filePath,
-                'file_name' => $filePath === null ? null : $fileName,
                 'submitted_by' => $submitter->id,
             ]);
+
+            foreach ($attachments as $attachment) {
+                $revision->attachments()->create([...$attachment, 'document_id' => $document->id]);
+            }
 
             $document->update([
                 'status' => Document::STATUS_PENDING_L1,
@@ -185,7 +190,28 @@ class WorkflowService
                 $document,
                 "{$submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.",
             );
-        });
+        }));
+    }
+
+    /**
+     * Run a submission. If it fails, the files already stored for it are
+     * deleted too, so nothing of the failed submission is left behind.
+     *
+     * @template T
+     *
+     * @param  list<array<string, mixed>>  $attachments
+     * @param  \Closure(): T  $save
+     * @return T
+     */
+    private function savingAttachments(array $attachments, \Closure $save): mixed
+    {
+        try {
+            return $save();
+        } catch (\Throwable $e) {
+            $this->attachments->discard($attachments);
+
+            throw $e;
+        }
     }
 
     /**

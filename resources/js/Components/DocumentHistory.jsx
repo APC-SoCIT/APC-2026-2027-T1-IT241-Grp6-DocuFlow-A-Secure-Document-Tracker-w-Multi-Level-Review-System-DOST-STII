@@ -52,7 +52,7 @@ function Entry({ icon: Icon, iconClassName, title, meta, date, text, onClick }) 
  * timeline in the right column. Each entry opens its full record. The
  * original submission is the document itself, listed below its revisions.
  */
-export default function DocumentHistory({ document, revisions, reviews }) {
+export default function DocumentHistory({ document, revisions, reviews, originalAttachments, onShowInPreview }) {
     // The last opened record stays set while the dialog animates closed.
     const [dialog, setDialog] = useState(null); // see HistoryDialog's `record`
     const [dialogOpen, setDialogOpen] = useState(false);
@@ -136,6 +136,11 @@ export default function DocumentHistory({ document, revisions, reviews }) {
                                             ['Resubmitted by', r.submitted_by],
                                         ],
                                         notes: [['Change note', r.change_note]],
+                                        submission: {
+                                            key: `revision-${r.revision_number}`,
+                                            label: `Revision ${r.revision_number}`,
+                                            attachments: r.attachments,
+                                        },
                                     })
                                 }
                             />
@@ -154,6 +159,11 @@ export default function DocumentHistory({ document, revisions, reviews }) {
                                         ['Date Submitted', formatDate(document.submitted_at)],
                                         ['Submitted by', document.submitted_by],
                                     ],
+                                    submission: {
+                                        key: 'original',
+                                        label: 'Original submission',
+                                        attachments: originalAttachments,
+                                    },
                                 })
                             }
                         />
@@ -161,7 +171,15 @@ export default function DocumentHistory({ document, revisions, reviews }) {
                 </TabsContent>
             </Tabs>
 
-            <HistoryDialog open={dialogOpen} onOpenChange={setDialogOpen} record={dialog} />
+            <HistoryDialog
+                open={dialogOpen}
+                onOpenChange={setDialogOpen}
+                record={dialog}
+                onShowInPreview={(submission) => {
+                    setDialogOpen(false);
+                    onShowInPreview(submission);
+                }}
+            />
         </Card>
     );
 }

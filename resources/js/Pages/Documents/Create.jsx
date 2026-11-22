@@ -30,14 +30,14 @@ function Optional() {
     return <span className="text-xs font-normal text-muted-foreground">Optional</span>;
 }
 
-export default function Create({ documentTypes, l1Reviewers }) {
+export default function Create({ documentTypes, l1Reviewers, googleAccountEmail, attachmentLimits }) {
     const form = useForm({
         document_type: '',
         document_type_other: '',
         description: '',
-        source_type: '', // '' until a link or file is attached
-        google_workspace_link: '',
-        file: null,
+        source_type: 'link', // 'link' or 'file'
+        links: [''],
+        files: [],
         l1_reviewer_id: '',
     });
     const { data, setData, post, processing, progress, errors, transform } = form;
@@ -144,7 +144,12 @@ export default function Create({ documentTypes, l1Reviewers }) {
                         />
                     </div>
 
-                    <DocumentSourceField form={form} label="File" />
+                    <DocumentSourceField
+                        form={form}
+                        label="Attachments"
+                        googleAccountEmail={googleAccountEmail}
+                        limits={attachmentLimits}
+                    />
                 </section>
 
                 <div className="grid content-start gap-10">

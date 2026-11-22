@@ -28,7 +28,7 @@ class DropRatingAndAssessmentMigrationTest extends TestCase
 
         $source = User::where('email', 'source@docuflow.test')->firstOrFail();
         $l1 = User::where('email', 'l1@docuflow.test')->firstOrFail();
-        $document = app(WorkflowService::class)->submit($source, 'Memo', null, null, 'https://docs.google.com/document/d/x/edit', null, $l1->id);
+        $document = app(WorkflowService::class)->submit($source, 'Memo', null, null, [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']], $l1->id);
         // One review per level for each submission, so each row is at its own level.
         $row = ['document_id' => $document->id, 'reviewer_id' => $l1->id, 'tat_days' => 2, 'rating' => 5];
         $both = DB::table('reviews')->insertGetId([...$row, 'review_level' => 1, 'action' => 'forward', 'assessment' => 'Complete.', 'remarks' => 'Good to go.']);

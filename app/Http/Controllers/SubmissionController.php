@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attachment;
 use App\Models\Document;
 use App\Models\User;
+use App\Services\AttachmentService;
 use App\Services\WorkflowService;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -19,7 +22,12 @@ class SubmissionController extends Controller
 {
     private const CANNOT_SUBMIT = 'Only a Document Source, Immediate Supervisor (L1) or Section Head (L2) can submit documents.';
 
-    public function __construct(private WorkflowService $workflow) {}
+    private const NOT_BOTH = 'Attach Google Workspace links or files, not both.';
+
+    public function __construct(
+        private WorkflowService $workflow,
+        private AttachmentService $attachments,
+    ) {}
 
     /**
      * Show the submission form.
@@ -31,6 +39,7 @@ class SubmissionController extends Controller
         }
 
         return Inertia::render('Documents/Create', [
+            ...$this->attachmentProps(),
             'documentTypes' => Document::TYPES,
             // Every active L1, minus the submitter (Self-Review Restriction).
             'l1Reviewers' => User::active()->where('role', User::ROLE_L1)
@@ -55,7 +64,7 @@ class SubmissionController extends Controller
             'document_type' => ['required', Rule::in(Document::TYPES)],
             // "Other" needs the submitter to say what kind of document it is.
             'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
-            ...$this->sourceRules(),
+            ...$this->attachmentRules($request),
             'l1_reviewer_id' => [
                 'bail',
                 'required',
@@ -64,24 +73,20 @@ class SubmissionController extends Controller
                 Rule::exists('users', 'id')->where('role', User::ROLE_L1)->where('is_active', true),
             ],
         ], [
-            ...$this->sourceMessages(),
+            ...$this->attachmentMessages(),
             'document_type_other.required' => 'Type what kind of document this is.',
             'l1_reviewer_id.required' => 'Select an Immediate Supervisor (L1).',
             'l1_reviewer_id.exists' => 'Select a valid Immediate Supervisor (L1).',
             'l1_reviewer_id.not_in' => 'Self-Review Restriction: you cannot select yourself as reviewer.',
-        ]);
-
-        $usesLink = $validated['source_type'] === 'link';
+        ], $this->attachmentAttributes($request));
 
         $document = $this->workflow->submit(
             $submitter,
             $validated['document_type'],
             $validated['document_type_other'] ?? null,
             $validated['description'] ?? null,
-            $usesLink ? $validated['google_workspace_link'] : null,
-            $usesLink ? null : $request->file('file')->store('documents'),
+            $this->attachmentRowsFrom($validated),
             (int) $validated['l1_reviewer_id'],
-            $usesLink ? null : $request->file('file')->getClientOriginalName(),
         );
 
         return redirect()->route('documents.show', $document)->with(
@@ -96,14 +101,17 @@ class SubmissionController extends Controller
     public function editResubmission(Request $request, Document $document): Response
     {
         $this->authorizeResubmission($request, $document);
-        $latest = $document->latestSubmission();
+        $latest = $document->latestAttachments();
 
         return Inertia::render('Documents/Resubmit', [
+            ...$this->attachmentProps(),
             'document' => [
                 'id' => $document->id,
                 'reference_number' => $document->reference_number,
-                'google_workspace_link' => $latest->google_workspace_link,
-                'has_file' => $latest->file_path !== null,
+                // An edited Google Doc keeps its link, so the last links are
+                // filled in again. Uploaded files need a new upload.
+                'source_type' => $latest->first()?->kind ?? Attachment::KIND_LINK,
+                'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
             ],
             // Shown above the form so the changes can be made against them.
             'lastReturn' => $document->latestReturnSummary(),
@@ -119,29 +127,25 @@ class SubmissionController extends Controller
         $this->authorizeResubmission($request, $document);
 
         $validated = $request->validate([
-            ...$this->sourceRules(),
+            ...$this->attachmentRules($request),
             'change_note' => ['required', 'string', 'max:2000'],
         ], [
-            ...$this->sourceMessages(),
+            ...$this->attachmentMessages(),
             'change_note.required' => 'Describe what you changed in this revision.',
-        ]);
+        ], $this->attachmentAttributes($request));
 
         $l1ReviewerId = $this->workflow->previousL1ReviewerId($document);
         if ($l1ReviewerId === null) {
             $this->deny("{$document->reference_number} can't be resubmitted: it has no previous L1 reviewer to go back to.");
         }
 
-        $usesLink = $validated['source_type'] === 'link';
-
-        // Earlier uploads stay: the original and each revision keep their own file.
+        // Earlier attachments stay: the original and each revision keep their own.
         $this->workflow->resubmit(
             $document,
             $request->user(),
-            $usesLink ? $validated['google_workspace_link'] : null,
-            $usesLink ? null : $request->file('file')->store('documents'),
+            $this->attachmentRowsFrom($validated),
             $validated['change_note'],
             $l1ReviewerId,
-            $usesLink ? null : $request->file('file')->getClientOriginalName(),
         );
 
         return redirect()->route('documents.show', $document)->with(
@@ -162,32 +166,81 @@ class SubmissionController extends Controller
     }
 
     /**
-     * Upload rules: a docs.google.com link OR one .pdf/.docx/.xlsx up to 10 MB.
+     * What the submit and resubmit forms need to check attachments the same
+     * way the server does.
      *
      * @return array<string, mixed>
      */
-    private function sourceRules(): array
+    private function attachmentProps(): array
     {
         return [
-            'source_type' => ['required', Rule::in(['link', 'file'])],
-            'google_workspace_link' => [
-                'nullable',
-                'required_if:source_type,link',
-                'url',
-                function (string $attribute, mixed $value, Closure $fail) {
-                    if (parse_url((string) $value, PHP_URL_HOST) !== 'docs.google.com') {
-                        $fail('The link must be a Google Workspace link from docs.google.com.');
+            'googleAccountEmail' => config('docuflow.google_account_email'),
+            'attachmentLimits' => [
+                'maxLinks' => AttachmentService::MAX_LINKS,
+                'maxFiles' => AttachmentService::MAX_FILES,
+                'maxFileBytes' => AttachmentService::MAX_FILE_KB * 1024,
+                'maxTotalBytes' => AttachmentService::MAX_TOTAL_BYTES,
+            ],
+        ];
+    }
+
+    /**
+     * Attachment rules, the same for submit and resubmit: 1 to 10 Google
+     * Workspace links, OR one or more .pdf/.docx/.xlsx files of up to 10 MB
+     * each and 100 MB in total. Never both.
+     *
+     * @return array<string, mixed>
+     */
+    private function attachmentRules(Request $request): array
+    {
+        return [
+            'source_type' => [
+                'required',
+                Rule::in([Attachment::KIND_LINK, Attachment::KIND_FILE]),
+                function (string $attribute, mixed $value, Closure $fail) use ($request) {
+                    if (array_filter((array) $request->input('links', [])) && $request->hasFile('files')) {
+                        $fail(self::NOT_BOTH);
                     }
                 },
             ],
-            'file' => [
-                'nullable',
-                'required_if:source_type,file',
+            'links' => ['exclude_unless:source_type,link', 'required', 'array', 'max:'.AttachmentService::MAX_LINKS],
+            'links.*' => [
+                'exclude_unless:source_type,link',
+                'bail',
+                'required',
+                'string',
+                'max:2000',
+                'url',
+                function (string $attribute, mixed $value, Closure $fail) {
+                    if (! AttachmentService::isGoogleWorkspaceUrl($value)) {
+                        $fail('Use a Google Workspace link from docs.google.com or drive.google.com.');
+                    }
+                },
+                'distinct',
+            ],
+            'files' => [
+                'exclude_unless:source_type,file',
+                'required',
+                'array',
+                'max:'.AttachmentService::MAX_FILES,
+                function (string $attribute, mixed $value, Closure $fail) {
+                    $total = collect($value)
+                        ->filter(fn ($file) => $file instanceof UploadedFile)
+                        ->sum(fn (UploadedFile $file) => $file->getSize());
+                    if ($total > AttachmentService::MAX_TOTAL_BYTES) {
+                        $fail('The files must be 100 MB or smaller in total.');
+                    }
+                },
+            ],
+            'files.*' => [
+                'exclude_unless:source_type,file',
+                'bail',
+                'required',
                 'file',
                 'extensions:pdf,docx,xlsx',
                 // .docx/.xlsx are zip archives; some exporters are only detected as zip.
                 'mimetypes:application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/zip',
-                'max:10240', // KB = 10 MB
+                'max:'.AttachmentService::MAX_FILE_KB,
             ],
         ];
     }
@@ -195,17 +248,50 @@ class SubmissionController extends Controller
     /**
      * @return array<string, string>
      */
-    private function sourceMessages(): array
+    private function attachmentMessages(): array
     {
         return [
-            'source_type.required' => 'Attach a Google Workspace link or a file.',
-            'google_workspace_link.required_if' => 'Enter a Google Workspace link.',
-            'file.required_if' => 'Choose a file to upload.',
-            'file.extensions' => 'The file must be a PDF, DOCX or XLSX file.',
-            'file.mimetypes' => 'The file must be a PDF, DOCX or XLSX file.',
-            'file.max' => 'The file must be 10 MB or smaller.',
+            'source_type.required' => 'Attach Google Workspace links or files.',
+            'links.required' => 'Add at least one Google Workspace link.',
+            'links.max' => 'You can attach up to '.AttachmentService::MAX_LINKS.' links.',
+            'links.*.required' => 'Enter a link, or remove this row.',
+            'links.*.url' => 'Enter a valid link, starting with https://',
+            'links.*.max' => 'This link is too long.',
+            'links.*.distinct' => 'This link is already in the list.',
+            'files.required' => 'Choose at least one file to upload.',
+            'files.max' => 'You can upload up to '.AttachmentService::MAX_FILES.' files at a time.',
+            'files.*.required' => 'Choose a file to upload.',
+            'files.*.file' => ':attribute could not be uploaded. Each file must be 10 MB or smaller.',
             // PHP rejected the upload before Laravel saw it (over the server's upload limit).
-            'file.uploaded' => 'The file must be 10 MB or smaller.',
+            'files.*.uploaded' => ':attribute could not be uploaded. Each file must be 10 MB or smaller.',
+            'files.*.extensions' => ':attribute must be a PDF, DOCX or XLSX file.',
+            'files.*.mimetypes' => ':attribute must be a PDF, DOCX or XLSX file.',
+            'files.*.max' => ':attribute must be 10 MB or smaller.',
         ];
+    }
+
+    /**
+     * Name each file in its messages, e.g. "notes.txt must be a PDF, DOCX or XLSX file."
+     *
+     * @return array<string, string>
+     */
+    private function attachmentAttributes(Request $request): array
+    {
+        return collect((array) $request->file('files', []))
+            ->mapWithKeys(fn ($file, $i) => ["files.{$i}" => $file instanceof UploadedFile ? $file->getClientOriginalName() : 'This file'])
+            ->all();
+    }
+
+    /**
+     * Attachment rows for the validated links, or the stored uploads.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return list<array<string, mixed>>
+     */
+    private function attachmentRowsFrom(array $validated): array
+    {
+        return $validated['source_type'] === Attachment::KIND_LINK
+            ? $this->attachments->linkRows($validated['links'])
+            : $this->attachments->storeUploads($validated['files']);
     }
 }

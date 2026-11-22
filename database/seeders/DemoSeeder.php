@@ -2,7 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\Attachment;
 use App\Models\Document;
+use App\Models\DocumentRevision;
 use App\Models\Notification;
 use App\Models\Review;
 use App\Models\User;
@@ -192,8 +194,6 @@ class DemoSeeder extends Seeder
             'description' => $details['description'] ?? null,
             'document_type' => $type,
             'document_type_other' => $details['other'] ?? null,
-            'file_path' => $path,
-            'file_name' => $fileName,
             'submitted_at' => $at,
             'status' => Document::STATUS_PENDING_L1,
             'review_state' => Document::REVIEW_STATE_NEW,
@@ -203,6 +203,7 @@ class DemoSeeder extends Seeder
             'assigned_at' => $at,
         ]);
         $this->stamp($document, $at);
+        $this->attachFile($document, null, $path, $fileName, $contents, $at);
 
         $this->notify($l1, $document, "{$submitter->name} submitted {$document->reference_number} for your review.", $at);
 
@@ -261,7 +262,7 @@ class DemoSeeder extends Seeder
 
     /**
      * Mirror WorkflowService::resubmit: new revision with its own file, back
-     * to the same L1. The original file stays on the document.
+     * to the same L1. The original submission keeps its file.
      *
      * @param  array{0: string, 1: string, 2: string}  $file
      */
@@ -274,13 +275,12 @@ class DemoSeeder extends Seeder
         $l1 = User::findOrFail($document->reviews()->where('review_level', 1)->latest('id')->value('reviewer_id'));
         $revisionNumber = $document->revisions()->count() + 1;
 
-        $this->stamp($document->revisions()->create([
+        $revision = $this->stamp($document->revisions()->create([
             'revision_number' => $revisionNumber,
             'change_note' => $changeNote,
-            'file_path' => $path,
-            'file_name' => $fileName,
             'submitted_by' => $document->submitted_by,
         ]), $at);
+        $this->attachFile($document, $revision, $path, $fileName, $contents, $at);
 
         $document->update([
             'status' => Document::STATUS_PENDING_L1,
@@ -309,6 +309,22 @@ class DemoSeeder extends Seeder
             'document_id' => $document->id,
             'message' => $message,
             'is_read' => true, // the latest one per document is reopened in run()
+        ]), $at);
+    }
+
+    /**
+     * Mirror AttachmentService: the stored file's location, name, size and hash.
+     */
+    private function attachFile(Document $document, ?DocumentRevision $revision, string $path, string $fileName, string $contents, Carbon $at): void
+    {
+        $this->stamp(Attachment::create([
+            'document_id' => $document->id,
+            'revision_id' => $revision?->id,
+            'kind' => Attachment::KIND_FILE,
+            'file_path' => $path,
+            'file_name' => $fileName,
+            'file_size' => strlen($contents),
+            'hash' => hash('sha256', $contents),
         ]), $at);
     }
 

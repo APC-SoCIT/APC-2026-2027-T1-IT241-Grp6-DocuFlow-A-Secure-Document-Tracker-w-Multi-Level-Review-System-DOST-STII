@@ -156,7 +156,7 @@ class AccountStatusTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123/edit',
+            'links' => ['https://docs.google.com/document/d/abc123/edit'],
             'l1_reviewer_id' => $this->l1b->id,
         ])->assertSessionHasErrors(['l1_reviewer_id' => 'Select a valid Immediate Supervisor (L1).']);
 
@@ -168,7 +168,7 @@ class AccountStatusTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123/edit',
+            'links' => ['https://docs.google.com/document/d/abc123/edit'],
             'l1_reviewer_id' => $this->l1->id,
         ])->assertSessionHasNoErrors();
         $document = Document::firstOrFail();
@@ -196,7 +196,7 @@ class AccountStatusTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123/edit',
+            'links' => ['https://docs.google.com/document/d/abc123/edit'],
             'l1_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::firstOrFail();

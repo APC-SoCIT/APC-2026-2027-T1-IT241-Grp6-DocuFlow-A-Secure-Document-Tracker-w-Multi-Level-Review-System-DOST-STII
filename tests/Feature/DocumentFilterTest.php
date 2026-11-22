@@ -42,8 +42,7 @@ class DocumentFilterTest extends TestCase
             $type,
             null,
             null,
-            'https://docs.google.com/document/d/x/edit',
-            null,
+            [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']],
             ($l1 ?? $this->l1)->id,
         );
     }

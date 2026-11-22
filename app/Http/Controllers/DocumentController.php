@@ -2,8 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Attachment;
+use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\User;
+use App\Services\AuditService;
 use App\Services\TatService;
 use App\Services\WorkflowService;
 use Illuminate\Database\Eloquent\Builder;
@@ -24,6 +27,7 @@ class DocumentController extends Controller
     public function __construct(
         private WorkflowService $workflow,
         private TatService $tat,
+        private AuditService $audit,
     ) {}
 
     /**
@@ -195,34 +199,53 @@ class DocumentController extends Controller
                 'is_overdue' => $this->tat->isOverdue($document),
             ],
             ...$this->historyFor($document),
+            // The original submission's links or files. Each revision carries its own.
+            'originalAttachments' => $document->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all(),
             'lastReturn' => $document->status === Document::STATUS_RETURNED
                 ? $document->latestReturnSummary()
                 : null,
             'canResubmit' => $document->submitted_by === $user->id
                 && $document->status === Document::STATUS_RETURNED,
-            'preview' => $this->previewFor($document),
             'review' => $this->reviewPanelFor($user, $document),
         ]);
     }
 
     /**
-     * Serve the latest submission's uploaded file to someone allowed to view
-     * the document: PDFs inline (for the preview iframe), .docx/.xlsx as a download.
+     * Show an uploaded PDF inline, for the preview panel. Not recorded as a
+     * download: the Download button is.
      */
-    public function file(Request $request, Document $document): StreamedResponse
+    public function viewAttachment(Request $request, Attachment $attachment): StreamedResponse
     {
-        abort_unless($document->isVisibleTo($request->user()), 403);
-        $submission = $document->latestSubmission();
-        abort_if($submission->file_path === null || ! Storage::exists($submission->file_path), 404);
+        $this->authorizeAttachment($request, $attachment);
+        abort_unless($attachment->extension() === 'pdf', 404);
 
-        $extension = pathinfo($submission->file_path, PATHINFO_EXTENSION);
+        return Storage::response($attachment->file_path, $attachment->file_name, [], 'inline');
+    }
 
-        return Storage::response(
-            $submission->file_path,
-            $submission->displayFileName(),
-            [],
-            $extension === 'pdf' ? 'inline' : 'attachment',
-        );
+    /**
+     * Download an uploaded file. Every download is recorded in the audit log.
+     */
+    public function downloadAttachment(Request $request, Attachment $attachment): StreamedResponse
+    {
+        $this->authorizeAttachment($request, $attachment);
+
+        $this->audit->record(AuditLog::FILE_DOWNLOADED, $request->user(), $attachment->document, [
+            'attachment_id' => $attachment->id,
+            'file_name' => $attachment->file_name,
+            'revision_number' => $attachment->revision?->revision_number,
+        ]);
+
+        return Storage::download($attachment->file_path, $attachment->file_name);
+    }
+
+    /**
+     * Same access as View Document. Links have nothing to serve, and a
+     * missing upload is a 404.
+     */
+    private function authorizeAttachment(Request $request, Attachment $attachment): void
+    {
+        abort_unless($attachment->document->isVisibleTo($request->user()), 403);
+        abort_if($attachment->isLink() || ! Storage::exists((string) $attachment->file_path), 404);
     }
 
     /**
@@ -256,7 +279,7 @@ class DocumentController extends Controller
      */
     private function historyFor(Document $document): array
     {
-        $revisions = $document->revisions()->with('submitter:id,name')->orderBy('revision_number')->get();
+        $revisions = $document->revisions()->with(['submitter:id,name', 'attachments'])->orderBy('revision_number')->get();
         $reviews = $document->reviews()->with(['reviewer:id,name', 'revision:id,revision_number'])->orderBy('id')->get();
 
         return [
@@ -266,6 +289,7 @@ class DocumentController extends Controller
                 'submitted_at' => $revision->created_at,
                 'submitted_by' => $revision->submitter->name,
                 'change_note' => $revision->change_note,
+                'attachments' => $revision->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all(),
             ])->all(),
             'reviews' => $reviews->map(fn ($review) => [
                 'id' => $review->id,
@@ -281,34 +305,37 @@ class DocumentController extends Controller
     }
 
     /**
-     * What the left-hand preview panel should show: the latest submission.
+     * One link or file as the preview panel and history show it. A link
+     * embeds through its Google /preview URL; a PDF through the view route.
+     * Word and Excel files can only be downloaded.
      *
      * @return array<string, mixed>
      */
-    private function previewFor(Document $document): array
+    private function attachmentRow(Attachment $attachment): array
     {
-        $submission = $document->latestSubmission();
-
-        if ($submission->google_workspace_link !== null) {
+        if ($attachment->isLink()) {
             return [
-                'kind' => 'google',
-                'embed_url' => $submission->googlePreviewUrl(),
-                'open_url' => $submission->google_workspace_link,
+                'id' => $attachment->id,
+                'kind' => Attachment::KIND_LINK,
+                'name' => $attachment->url,
+                'url' => $attachment->url,
+                'embed_url' => $attachment->googlePreviewUrl(),
             ];
         }
 
-        // The record, remarks and history stay usable even if the upload is gone.
-        if ($submission->file_path === null || ! Storage::exists($submission->file_path)) {
-            return ['kind' => 'missing'];
-        }
-
-        $extension = pathinfo((string) $submission->file_path, PATHINFO_EXTENSION);
+        // The record, remarks and history stay usable even if an upload is gone.
+        $exists = Storage::exists((string) $attachment->file_path);
+        $extension = $attachment->extension();
 
         return [
-            'kind' => $extension === 'pdf' ? 'pdf' : 'file',
+            'id' => $attachment->id,
+            'kind' => Attachment::KIND_FILE,
+            'name' => $attachment->file_name,
             'extension' => $extension,
-            'file_name' => $submission->displayFileName(),
-            'open_url' => route('documents.file', $document),
+            'size' => $attachment->file_size,
+            'missing' => ! $exists,
+            'embed_url' => $exists && $extension === 'pdf' ? route('attachments.view', $attachment) : null,
+            'download_url' => $exists ? route('attachments.download', $attachment) : null,
         ];
     }
 

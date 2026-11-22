@@ -26,8 +26,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('documents.store');
     Route::get('/documents/{document}', [DocumentController::class, 'show'])
         ->name('documents.show');
-    Route::get('/documents/{document}/file', [DocumentController::class, 'file'])
-        ->name('documents.file');
+    Route::get('/attachments/{attachment}/view', [DocumentController::class, 'viewAttachment'])
+        ->name('attachments.view');
+    Route::get('/attachments/{attachment}/download', [DocumentController::class, 'downloadAttachment'])
+        ->name('attachments.download');
     Route::post('/documents/{document}/reviews', [ReviewController::class, 'store'])
         ->name('reviews.store');
     Route::get('/documents/{document}/resubmit', [SubmissionController::class, 'editResubmission'])

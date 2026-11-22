@@ -42,7 +42,7 @@ class DocumentDetailTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123/edit',
+            'links' => ['https://docs.google.com/document/d/abc123/edit'],
             'l1_reviewer_id' => $this->l1->id,
             ...$overrides,
         ])->assertSessionHasNoErrors();
@@ -71,7 +71,8 @@ class DocumentDetailTest extends TestCase
                 ->where('document.is_overdue', false)
                 ->where('document.revision_count', 0)
                 ->has('revisions', 0)
-                ->where('preview.kind', 'google'));
+                ->where('originalAttachments.0.kind', 'link')
+                ->where('originalAttachments.0.embed_url', 'https://docs.google.com/document/d/abc123/preview'));
 
         // On day 6 with the same reviewer it is overdue (more than 5 days).
         $this->travel(6)->days();
@@ -100,7 +101,7 @@ class DocumentDetailTest extends TestCase
         $this->travel(1)->days();
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123v2/edit',
+            'links' => ['https://docs.google.com/document/d/abc123v2/edit'],
             'change_note' => 'Added the budget table.',
         ])->assertSessionHasNoErrors();
 
@@ -137,30 +138,41 @@ class DocumentDetailTest extends TestCase
     {
         $document = $this->submit([
             'source_type' => 'file',
-            'file' => UploadedFile::fake()->create('Budget Proposal 2026.pdf', 100, 'application/pdf'),
+            'links' => [],
+            'files' => [UploadedFile::fake()->create('Budget Proposal 2026.pdf', 100, 'application/pdf')],
         ]);
 
-        $this->assertSame('Budget Proposal 2026.pdf', $document->fresh()->file_name);
+        $attachment = $document->attachments()->sole();
+        $this->assertSame('Budget Proposal 2026.pdf', $attachment->file_name);
         $this->actingAs($this->source)->get(route('documents.show', $document))
-            ->assertInertia(fn ($page) => $page->where('preview.file_name', 'Budget Proposal 2026.pdf'));
-        $this->actingAs($this->source)->get(route('documents.file', $document))
+            ->assertInertia(fn ($page) => $page
+                ->where('originalAttachments.0.name', 'Budget Proposal 2026.pdf')
+                ->where('originalAttachments.0.embed_url', route('attachments.view', $attachment))
+                ->where('originalAttachments.0.download_url', route('attachments.download', $attachment)));
+        $this->actingAs($this->source)->get(route('attachments.view', $attachment))
             ->assertHeader('content-disposition', 'inline; filename="Budget Proposal 2026.pdf"');
+        $this->actingAs($this->source)->get(route('attachments.download', $attachment))
+            ->assertHeader('content-disposition', 'attachment; filename="Budget Proposal 2026.pdf"');
     }
 
     public function test_missing_upload_shows_an_error_but_keeps_the_record(): void
     {
         $document = $this->submit([
             'source_type' => 'file',
-            'file' => UploadedFile::fake()->create('report.pdf', 100, 'application/pdf'),
+            'links' => [],
+            'files' => [UploadedFile::fake()->create('report.pdf', 100, 'application/pdf')],
         ]);
         $this->act($this->l1, $document, ['action' => 'return', 'remarks' => 'Fix page 2.']);
 
-        Storage::delete($document->file_path);
+        $attachment = $document->attachments()->sole();
+        Storage::delete($attachment->file_path);
 
+        $this->actingAs($this->source)->get(route('attachments.download', $attachment))->assertNotFound();
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->where('preview.kind', 'missing')
+                ->where('originalAttachments.0.missing', true)
+                ->where('originalAttachments.0.download_url', null)
                 ->where('document.reference_number', $document->reference_number)
                 ->where('lastReturn.remarks', 'Fix page 2.')
                 ->has('revisions', 0)

@@ -11,12 +11,13 @@ import { Head, useForm } from '@inertiajs/react';
 
 const FORM_ID = 'resubmit-document-form';
 
-export default function Resubmit({ document, lastReturn }) {
+export default function Resubmit({ document, lastReturn, googleAccountEmail, attachmentLimits }) {
     const form = useForm({
-        // An edited Google Doc keeps its link; an uploaded file needs a new upload.
-        source_type: document.has_file ? '' : 'link',
-        google_workspace_link: document.google_workspace_link ?? '',
-        file: null,
+        // Edited Google Docs keep their links, so the last links are filled
+        // in again; uploaded files need a new upload.
+        source_type: document.source_type,
+        links: document.links.length ? document.links : [''],
+        files: [],
         change_note: '',
     });
     const { data, setData, post, processing, progress, errors, transform } = form;
@@ -69,7 +70,12 @@ export default function Resubmit({ document, lastReturn }) {
                 </section>
 
                 <section>
-                    <DocumentSourceField form={form} label="Updated file" />
+                    <DocumentSourceField
+                        form={form}
+                        label="Updated attachments"
+                        googleAccountEmail={googleAccountEmail}
+                        limits={attachmentLimits}
+                    />
                 </section>
             </form>
         </AuthenticatedLayout>

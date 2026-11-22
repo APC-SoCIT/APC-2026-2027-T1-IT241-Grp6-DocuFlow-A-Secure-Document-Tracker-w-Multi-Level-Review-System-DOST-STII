@@ -1,3 +1,4 @@
+import AttachmentList from '@/Components/AttachmentList';
 import DocumentHistory from '@/Components/DocumentHistory';
 import DocumentPreview from '@/Components/DocumentPreview';
 import ReturnNotice from '@/Components/ReturnNotice';
@@ -10,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime } from '@/lib/format';
 import { Head, Link } from '@inertiajs/react';
+import { useState } from 'react';
 
 function Detail({ label, children, wide = false }) {
     return (
@@ -20,29 +22,21 @@ function Detail({ label, children, wide = false }) {
     );
 }
 
-// The submitted Google Workspace link, or the uploaded file's own name, as a link to open it.
-function Attachment({ preview }) {
-    if (preview.kind === 'missing') {
-        return <span className="text-muted-foreground">The uploaded file is unavailable</span>;
-    }
-
-    const isLink = preview.kind === 'google';
-
-    return (
-        <a
-            href={preview.open_url}
-            target={preview.kind === 'file' ? undefined : '_blank'}
-            rel="noreferrer"
-            className="block truncate underline decoration-muted-foreground/50 underline-offset-4 hover:decoration-foreground"
-        >
-            {isLink ? preview.open_url : preview.file_name}
-        </a>
-    );
-}
-
-export default function Show({ document, revisions, reviews, lastReturn, canResubmit, preview, review }) {
+export default function Show({ document, revisions, reviews, originalAttachments, lastReturn, canResubmit, review }) {
     const title = document.reference_number;
     const reviewController = useReview(document.id, review);
+
+    // The preview shows the latest submission unless an older one is picked
+    // from the history: { key, label, attachments }.
+    const latestAttachments = revisions.length ? revisions[revisions.length - 1].attachments : originalAttachments;
+    const [olderSubmission, setOlderSubmission] = useState(null);
+    const shown = olderSubmission ?? { key: 'latest', attachments: latestAttachments };
+    const latestAreLinks = latestAttachments.length > 0 && latestAttachments.every((a) => a.kind === 'link');
+
+    function showInPreview(submission) {
+        const isLatest = submission.key === (revisions.length ? `revision-${revisions.length}` : 'original');
+        setOlderSubmission(isLatest ? null : submission);
+    }
 
     return (
         <AuthenticatedLayout
@@ -65,7 +59,13 @@ export default function Show({ document, revisions, reviews, lastReturn, canResu
             <div className="grid gap-5 lg:grid-cols-12">
                 {/* Left, ~60%: the document. Stays in view below the fixed headers. */}
                 <div className="h-[70svh] lg:sticky lg:top-[calc(var(--header-offset,8rem)+1.25rem)] lg:col-span-7 lg:h-[calc(100svh-var(--header-offset,8rem)-2.5rem)]">
-                    <DocumentPreview preview={preview} title={title} />
+                    <DocumentPreview
+                        key={shown.key}
+                        attachments={shown.attachments}
+                        title={title}
+                        viewing={olderSubmission?.label}
+                        onShowLatest={() => setOlderSubmission(null)}
+                    />
                 </div>
 
                 {/* Right, ~40%: details, the review, then the history. */}
@@ -86,8 +86,8 @@ export default function Show({ document, revisions, reviews, lastReturn, canResu
                                 <Detail label="Document type">{document.document_type}</Detail>
                                 <Detail label="Submitted by">{document.submitted_by}</Detail>
                                 <Detail label="Date Submitted">{formatDateTime(document.submitted_at)}</Detail>
-                                <Detail label={preview.kind === 'google' ? 'Google Workspace link' : 'Attached file'} wide>
-                                    <Attachment preview={preview} />
+                                <Detail label={latestAreLinks ? 'Google Workspace links' : 'Files'} wide>
+                                    <AttachmentList attachments={latestAttachments} />
                                 </Detail>
                                 <Detail label="Status">
                                     <StatusBadge status={document.status} />
@@ -115,7 +115,13 @@ export default function Show({ document, revisions, reviews, lastReturn, canResu
 
                     {review && <ReviewPanel controller={reviewController} />}
 
-                    <DocumentHistory document={document} revisions={revisions} reviews={reviews} />
+                    <DocumentHistory
+                        document={document}
+                        revisions={revisions}
+                        reviews={reviews}
+                        originalAttachments={originalAttachments}
+                        onShowInPreview={showInPreview}
+                    />
                 </div>
             </div>
         </AuthenticatedLayout>

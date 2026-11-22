@@ -46,7 +46,7 @@ class DocumentWorkflowTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123/edit',
+            'links' => ['https://docs.google.com/document/d/abc123/edit'],
             'l1_reviewer_id' => $this->l1->id,
             ...$overrides,
         ])->assertSessionHasNoErrors();
@@ -135,7 +135,7 @@ class DocumentWorkflowTest extends TestCase
 
             $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
                 'source_type' => 'link',
-                'google_workspace_link' => 'https://docs.google.com/document/d/abc123v2/edit',
+                'links' => ['https://docs.google.com/document/d/abc123v2/edit'],
                 'change_note' => 'Addressed the remarks.',
             ])->assertSessionHasNoErrors();
 
@@ -172,15 +172,15 @@ class DocumentWorkflowTest extends TestCase
         // Resubmitted: revision 1 with its own link. The original stays.
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc123v2/edit',
+            'links' => ['https://docs.google.com/document/d/abc123v2/edit'],
             'change_note' => 'Added the budget table.',
         ])->assertSessionHasNoErrors();
 
         $revision1 = $document->revisions()->sole();
         $this->assertSame(1, $revision1->revision_number);
         $this->assertSame('Added the budget table.', $revision1->change_note);
-        $this->assertSame('https://docs.google.com/document/d/abc123v2/edit', $revision1->google_workspace_link);
-        $this->assertSame($originalLink, $document->fresh()->google_workspace_link, 'the original submission never changes');
+        $this->assertSame(['https://docs.google.com/document/d/abc123v2/edit'], $revision1->attachments()->pluck('url')->all());
+        $this->assertSame([$originalLink], $document->attachments()->pluck('url')->all(), 'the original submission never changes');
 
         // Returned again: the review is of revision 1.
         $this->act($this->l1, $document, ['action' => 'return', 'remarks' => 'Totals are wrong.']);
@@ -191,15 +191,17 @@ class DocumentWorkflowTest extends TestCase
         // Resubmitted with a file: revision 2, and the next review is of revision 2.
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'file',
-            'file' => UploadedFile::fake()->create('Budget v3.pdf', 100, 'application/pdf'),
+            'files' => [UploadedFile::fake()->create('Budget v3.pdf', 100, 'application/pdf')],
             'change_note' => 'Fixed the totals.',
         ])->assertSessionHasNoErrors();
 
         $this->assertSame([1, 2], $document->revisions()->orderBy('revision_number')->pluck('revision_number')->all());
         $revision2 = $document->revisions()->where('revision_number', 2)->firstOrFail();
-        $this->assertSame('Budget v3.pdf', $revision2->file_name);
-        Storage::assertExists($revision2->file_path);
-        $this->assertSame('https://docs.google.com/document/d/abc123v2/edit', $revision1->fresh()->google_workspace_link, 'earlier revisions never change');
+        $upload = $revision2->attachments()->sole();
+        $this->assertSame('Budget v3.pdf', $upload->file_name);
+        Storage::assertExists($upload->file_path);
+        $this->assertSame(['https://docs.google.com/document/d/abc123v2/edit'], $revision1->attachments()->pluck('url')->all(), 'earlier revisions never change');
+        $this->assertSame([$upload->id], $document->latestAttachments()->pluck('id')->all());
 
         $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id]);
         $review = $document->reviews()->latest('id')->firstOrFail();
@@ -218,7 +220,8 @@ class DocumentWorkflowTest extends TestCase
             ->assertOk()
             ->assertInertia(fn ($page) => $page
                 ->where('document.revision_count', 2)
-                ->where('preview.file_name', 'Budget v3.pdf')
+                ->where('revisions.1.attachments.0.name', 'Budget v3.pdf')
+                ->where('originalAttachments.0.url', $originalLink)
                 ->where('lastReturn.remarks', 'Needs a signature.')
                 ->where('reviews.0.revision_number', null)
                 ->where('reviews.1.revision_number', 1)
@@ -296,7 +299,7 @@ class DocumentWorkflowTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/abc/edit',
+            'links' => ['https://docs.google.com/document/d/abc/edit'],
             'l1_reviewer_id' => $this->source->id,
         ])->assertSessionHasErrors(['l1_reviewer_id' => 'Self-Review Restriction: you cannot select yourself as reviewer.']);
 
@@ -315,7 +318,7 @@ class DocumentWorkflowTest extends TestCase
         $store = fn (User $submitter, User $l1) => $this->actingAs($submitter)->post(route('documents.store'), [
             'document_type' => 'Report',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/l1l2/edit',
+            'links' => ['https://docs.google.com/document/d/l1l2/edit'],
             'l1_reviewer_id' => $l1->id,
         ]);
 
@@ -364,7 +367,7 @@ class DocumentWorkflowTest extends TestCase
 
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
             'change_note' => 'x',
         ])->assertSessionHas('error', "{$document->reference_number} can only be resubmitted after it is returned. Its status is Pending Level 1 Review.");
 
@@ -378,7 +381,7 @@ class DocumentWorkflowTest extends TestCase
 
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
         ])->assertSessionHasErrors('change_note');
     }
 
@@ -390,19 +393,19 @@ class DocumentWorkflowTest extends TestCase
             ...$data,
         ]);
 
-        $post(['source_type' => 'file', 'file' => UploadedFile::fake()->create('report.pdf', 500, 'application/pdf')])
+        $post(['source_type' => 'file', 'files' => [UploadedFile::fake()->create('report.pdf', 500, 'application/pdf')]])
             ->assertSessionHasNoErrors();
-        $this->assertNotNull(Document::latest('id')->first()->file_path);
+        $this->assertNotNull(Document::latest('id')->first()->attachments()->sole()->file_path);
 
-        $post(['source_type' => 'file', 'file' => UploadedFile::fake()->create('notes.txt', 5, 'text/plain')])
-            ->assertSessionHasErrors('file');
-        $post(['source_type' => 'file', 'file' => UploadedFile::fake()->create('big.pdf', 10241, 'application/pdf')])
-            ->assertSessionHasErrors(['file' => 'The file must be 10 MB or smaller.']);
-        $post(['source_type' => 'link', 'google_workspace_link' => 'https://example.com/doc'])
-            ->assertSessionHasErrors('google_workspace_link');
-        $post(['source_type' => 'link', 'google_workspace_link' => 'https://drive.google.com/file/d/xyz/view'])
-            ->assertSessionHasErrors('google_workspace_link');
-        $post(['source_type' => 'link', 'google_workspace_link' => 'https://docs.google.com/spreadsheets/d/xyz/edit'])
+        $post(['source_type' => 'file', 'files' => [UploadedFile::fake()->create('notes.txt', 5, 'text/plain')]])
+            ->assertSessionHasErrors(['files.0' => 'notes.txt must be a PDF, DOCX or XLSX file.']);
+        $post(['source_type' => 'file', 'files' => [UploadedFile::fake()->create('big.pdf', 10241, 'application/pdf')]])
+            ->assertSessionHasErrors(['files.0' => 'big.pdf must be 10 MB or smaller.']);
+        $post(['source_type' => 'link', 'links' => ['https://example.com/doc']])
+            ->assertSessionHasErrors(['links.0' => 'Use a Google Workspace link from docs.google.com or drive.google.com.']);
+        $post(['source_type' => 'link', 'links' => ['https://drive.google.com/file/d/xyz/view']])
+            ->assertSessionHasNoErrors();
+        $post(['source_type' => 'link', 'links' => ['https://docs.google.com/spreadsheets/d/xyz/edit']])
             ->assertSessionHasNoErrors();
     }
 
@@ -411,7 +414,7 @@ class DocumentWorkflowTest extends TestCase
         $post = fn (array $data) => $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'google_workspace_link' => 'https://docs.google.com/document/d/x/edit',
+            'links' => ['https://docs.google.com/document/d/x/edit'],
             'l1_reviewer_id' => $this->l1->id,
             ...$data,
         ]);

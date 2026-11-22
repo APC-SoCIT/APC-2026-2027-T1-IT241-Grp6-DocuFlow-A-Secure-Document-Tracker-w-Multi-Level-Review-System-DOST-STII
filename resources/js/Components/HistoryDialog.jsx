@@ -1,3 +1,4 @@
+import AttachmentList from '@/Components/AttachmentList';
 import { Badge } from '@/Components/ui/badge';
 import { Button } from '@/Components/ui/button';
 import {
@@ -27,9 +28,13 @@ function lastFactClassName(count) {
  * Read-only details of one revision or review record. No edit or delete:
  * completed reviews and revisions can't be changed.
  *
- * record: { title, subtitle, facts: [[label, value]], notes: [[label, text]] }
+ * record: { title, subtitle, facts: [[label, value]], notes: [[label, text]],
+ *          submission?: { key, label, attachments } }
+ * A submission (the original or a revision) also lists its links or files,
+ * with "Show in preview" to open them in the preview panel.
  */
-export default function HistoryDialog({ open, onOpenChange, record }) {
+export default function HistoryDialog({ open, onOpenChange, record, onShowInPreview }) {
+    const submission = record?.submission;
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="flex max-h-[85vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
@@ -73,12 +78,24 @@ export default function HistoryDialog({ open, onOpenChange, record }) {
                             )}
                         </section>
                     ))}
+
+                    {submission && (
+                        <section>
+                            <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">Attachments</h3>
+                            <div className="text-[13px] font-medium">
+                                <AttachmentList attachments={submission.attachments} />
+                            </div>
+                        </section>
+                    )}
                 </div>
 
                 <DialogFooter className="mx-0 mb-0">
                     <DialogClose asChild>
                         <Button variant="outline">Close</Button>
                     </DialogClose>
+                    {submission && submission.attachments.length > 0 && (
+                        <Button onClick={() => onShowInPreview(submission)}>Show in preview</Button>
+                    )}
                 </DialogFooter>
             </DialogContent>
         </Dialog>

@@ -40,7 +40,7 @@ class DocumentListTest extends TestCase
 
     private function submit(User $submitter, User $l1): Document
     {
-        return app(WorkflowService::class)->submit($submitter, 'Memo', null, null, 'https://docs.google.com/document/d/x/edit', null, $l1->id);
+        return app(WorkflowService::class)->submit($submitter, 'Memo', null, null, [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']], $l1->id);
     }
 
     private function act(User $reviewer, Document $document, array $data): void

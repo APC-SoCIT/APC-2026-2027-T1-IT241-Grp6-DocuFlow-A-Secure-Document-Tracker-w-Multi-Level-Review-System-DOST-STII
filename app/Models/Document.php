@@ -2,21 +2,22 @@
 
 namespace App\Models;
 
-use App\Models\Concerns\HasAttachment;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * The google_workspace_link, file_path and file_name columns are no longer
+ * used: links and files are in the attachments table.
+ */
 #[Fillable([
     'reference_number',
     'description',
     'document_type',
     'document_type_other',
-    'google_workspace_link',
-    'file_path',
-    'file_name',
     'submitted_at',
     'status',
     'review_state',
@@ -27,8 +28,6 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 ])]
 class Document extends Model
 {
-    use HasAttachment;
-
     public const STATUS_PENDING_L1 = 'pending_l1_review';
     public const STATUS_PENDING_L2 = 'pending_l2_review';
     public const STATUS_PENDING_L3 = 'pending_l3_review';
@@ -183,6 +182,33 @@ class Document extends Model
     public function latestSubmission(): Document|DocumentRevision
     {
         return $this->latestRevision() ?? $this;
+    }
+
+    /**
+     * The links or files of the original submission.
+     */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(Attachment::class)->whereNull('revision_id')->orderBy('id');
+    }
+
+    /**
+     * Every attachment: of the original submission and of each revision.
+     */
+    public function allAttachments(): HasMany
+    {
+        return $this->hasMany(Attachment::class);
+    }
+
+    /**
+     * The attachments under review: the latest revision's, or the original's
+     * if the document was never resubmitted.
+     *
+     * @return Collection<int, Attachment>
+     */
+    public function latestAttachments(): Collection
+    {
+        return $this->latestRevision()?->attachments()->get() ?? $this->attachments()->get();
     }
 
     /**
