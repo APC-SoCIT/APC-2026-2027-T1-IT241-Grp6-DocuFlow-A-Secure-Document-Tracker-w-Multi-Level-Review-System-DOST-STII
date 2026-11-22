@@ -1,9 +1,10 @@
 import { Badge } from '@/Components/ui/badge';
 import { cn } from '@/lib/utils';
-import { CircleCheckIcon, ClockIcon, Undo2Icon } from 'lucide-react';
+import { BanIcon, CircleCheckIcon, ClockIcon, Undo2Icon } from 'lucide-react';
 
 // Labels use the use case documents' exact wording. Colors (app.css custom
-// section) and icons keep pending, returned and approved easy to tell apart.
+// section) and icons keep pending, returned, approved and cancelled easy to
+// tell apart.
 const PENDING = { className: 'bg-status-pending-bg text-status-pending', icon: ClockIcon };
 
 const STATUSES = {
@@ -19,6 +20,12 @@ const STATUSES = {
         label: 'Approved - Complete',
         className: 'bg-status-approved-bg text-status-approved',
         icon: CircleCheckIcon,
+    },
+    // Neutral gray: withdrawn by the submitter, not a review outcome.
+    cancelled_by_source: {
+        label: 'Cancelled by Source',
+        className: 'bg-muted text-muted-foreground',
+        icon: BanIcon,
     },
 };
 

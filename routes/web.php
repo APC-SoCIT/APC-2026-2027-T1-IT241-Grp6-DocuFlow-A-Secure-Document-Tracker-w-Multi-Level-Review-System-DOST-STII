@@ -36,6 +36,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('documents.resubmit.edit');
     Route::post('/documents/{document}/resubmit', [SubmissionController::class, 'resubmit'])
         ->name('documents.resubmit');
+    Route::post('/documents/{document}/cancel', [SubmissionController::class, 'cancel'])
+        ->name('documents.cancel');
+    Route::get('/documents/{document}/edit-cancelled', [SubmissionController::class, 'editCancelled'])
+        ->name('documents.cancelled.edit');
+    Route::post('/documents/{document}/edit-cancelled', [SubmissionController::class, 'updateCancelled'])
+        ->name('documents.cancelled.update');
     Route::get('/review-queue', [DocumentController::class, 'reviewQueue'])
         ->name('reviews.index');
     Route::get('/all-documents', [DocumentController::class, 'all'])

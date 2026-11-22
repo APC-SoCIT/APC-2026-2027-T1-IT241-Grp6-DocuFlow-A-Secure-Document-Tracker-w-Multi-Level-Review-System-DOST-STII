@@ -20,12 +20,16 @@ class TatService
 
     /**
      * TAT to show for a document: the running count while a reviewer holds
-     * it, otherwise the last reviewer's final TAT. Null before any review.
+     * it, otherwise the last reviewer's final TAT. Null before any review,
+     * and while it is Cancelled by Source (no reviewer holds it).
      */
     public function currentTat(Document $document): ?int
     {
         if ($document->assigned_at !== null) {
             return $this->daysSinceAssignment($document);
+        }
+        if ($document->status === Document::STATUS_CANCELLED) {
+            return null;
         }
 
         return $document->reviews()->latest('id')->value('tat_days');

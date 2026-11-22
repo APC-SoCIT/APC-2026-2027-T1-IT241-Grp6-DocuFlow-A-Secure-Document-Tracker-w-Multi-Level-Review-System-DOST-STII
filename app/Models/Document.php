@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'document_type_other',
     'submitted_at',
     'status',
+    'cancelled_from',
     'review_state',
     'duplicate_warning',
     'current_review_level',
@@ -36,6 +37,11 @@ class Document extends Model
     public const STATUS_PENDING_L3 = 'pending_l3_review';
     public const STATUS_RETURNED = 'returned_to_source';
     public const STATUS_APPROVED = 'approved_complete';
+    public const STATUS_CANCELLED = 'cancelled_by_source';
+
+    // What a Cancelled by Source document had cancelled.
+    public const CANCELLED_FROM_SUBMISSION = 'submission';
+    public const CANCELLED_FROM_RESUBMISSION = 'resubmission';
 
     // Story #27: New = assigned but not opened yet; Ongoing = opened, no action yet.
     public const REVIEW_STATE_NEW = 'new';
@@ -48,6 +54,7 @@ class Document extends Model
         self::STATUS_PENDING_L3 => 'Pending Level 3 Review',
         self::STATUS_RETURNED => 'Returned to Source',
         self::STATUS_APPROVED => 'Approved - Complete',
+        self::STATUS_CANCELLED => 'Cancelled by Source',
     ];
 
     public const TYPES = [
@@ -126,12 +133,15 @@ class Document extends Model
     }
 
     /**
-     * Its submitter, current reviewer and past reviewers can open it.
+     * Its submitter, current reviewer and past reviewers can open it. While
+     * it is Cancelled by Source, its first reviewer can too, to see that it
+     * was cancelled (it no longer has an assigned reviewer).
      */
     public function isVisibleTo(User $user): bool
     {
         return $this->submitted_by === $user->id
             || $this->assigned_reviewer_id === $user->id
+            || ($this->status === self::STATUS_CANCELLED && $this->first_reviewer_id === $user->id)
             || $this->reviews()->where('reviewer_id', $user->id)->exists();
     }
 

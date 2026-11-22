@@ -2,12 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Review;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -150,17 +152,26 @@ class WorkflowService
     /**
      * Next reference number for a type: DOCTYPE-YYYY-NNNNN, counting up per
      * type per year. Call inside a transaction so the lock holds until the insert.
+     * A number a document gave up (its type changed after a cancelled
+     * submission) is never given out again; the audit log keeps those.
      */
     public function nextReferenceNumber(string $documentType): string
     {
         $prefix = Document::TYPE_CODES[$documentType].'-'.now()->year.'-';
 
-        $last = Document::where('reference_number', 'like', $prefix.'%')
+        $inUse = Document::where('reference_number', 'like', $prefix.'%')
             ->lockForUpdate()
             ->orderByDesc('reference_number')
             ->value('reference_number');
+        $givenUp = AuditLog::where('action', AuditLog::REFERENCE_NUMBER_CHANGED)
+            ->get(['details'])
+            ->pluck('details.old')
+            ->filter(fn ($old) => is_string($old) && str_starts_with($old, $prefix))
+            ->max();
 
-        $next = $last ? ((int) substr($last, strlen($prefix))) + 1 : 1;
+        // Zero-padded, so the larger string is the larger number.
+        $last = max((string) $inUse, (string) $givenUp);
+        $next = $last !== '' ? ((int) substr($last, strlen($prefix))) + 1 : 1;
 
         return $prefix.str_pad((string) $next, 5, '0', STR_PAD_LEFT);
     }
@@ -324,6 +335,216 @@ class WorkflowService
                 "{$submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.",
             );
         }));
+    }
+
+    /**
+     * Why this person can't cancel the submission now, or null when they can.
+     * Only the submitter, only while the document waits for its first
+     * reviewer at its first level (after a submission or a resubmission),
+     * and only until that reviewer opens it.
+     */
+    public function cancelBlockedReason(Document $document, User $user): ?string
+    {
+        $ref = $document->reference_number;
+
+        return match (true) {
+            $document->submitted_by !== $user->id => "Only the submitter can cancel {$ref}.",
+            $document->status !== $this->pendingStatusFor($document->first_review_level)
+                || $document->current_review_level !== $document->first_review_level
+                || $document->assigned_reviewer_id !== $document->first_reviewer_id => "{$ref} can only be cancelled while it waits for its first reviewer.",
+            $document->review_state !== Document::REVIEW_STATE_NEW => "{$ref} can no longer be cancelled: the reviewer has already opened it.",
+            default => null,
+        };
+    }
+
+    public function canCancel(Document $document, User $user): bool
+    {
+        return $this->cancelBlockedReason($document, $user) === null;
+    }
+
+    /**
+     * Cancel Submission: withdrawn before the first reviewer opened it, so
+     * it can be corrected and sent again. The document stops waiting (no
+     * reviewer, TAT stopped). Nobody is notified. Checked again on the
+     * locked row: the reviewer may have opened it a moment ago.
+     *
+     * @return string|null Why it couldn't be cancelled, or null when it was.
+     */
+    public function cancel(Document $document, User $submitter, string $reason): ?string
+    {
+        return DB::transaction(function () use ($document, $submitter, $reason) {
+            $locked = Document::whereKey($document->id)->lockForUpdate()->firstOrFail();
+            if ($blocked = $this->cancelBlockedReason($locked, $submitter)) {
+                return $blocked;
+            }
+
+            $cancelledFrom = $locked->revisions()->exists()
+                ? Document::CANCELLED_FROM_RESUBMISSION
+                : Document::CANCELLED_FROM_SUBMISSION;
+            $locked->update([
+                'status' => Document::STATUS_CANCELLED,
+                'cancelled_from' => $cancelledFrom,
+                'review_state' => null,
+                'assigned_reviewer_id' => null,
+                'assigned_at' => null,
+            ]);
+            $document->setRawAttributes($locked->getAttributes(), true);
+
+            $this->audit->record(AuditLog::SUBMISSION_CANCELLED, $submitter, $locked, [
+                'reason' => $reason,
+                'cancelled_from' => $cancelledFrom,
+            ]);
+
+            return null;
+        });
+    }
+
+    /**
+     * Send a cancelled first submission again, corrected. Any field may have
+     * changed. The reference number stays unless the type changed: then it
+     * gets a new one for the new type (the old one is never used again). New
+     * attachments replace the cancelled ones (null keeps them); this is still
+     * the original submission, not a revision. Date Submitted is now.
+     *
+     * @param  list<array<string, mixed>>|null  $attachments  Rows from AttachmentService, or null to keep the current ones.
+     *
+     * @throws ValidationException When the reviewer isn't one of the options.
+     */
+    public function resendCancelledSubmission(
+        Document $document,
+        User $submitter,
+        string $documentType,
+        ?string $otherType,
+        ?string $description,
+        ?array $attachments,
+        ?int $firstReviewerId,
+        DuplicateCheck $duplicates = new DuplicateCheck,
+    ): void {
+        $this->savingAttachments($attachments ?? [], function () use ($document, $submitter, $documentType, $otherType, $description, $attachments, $firstReviewerId, $duplicates) {
+            $level = $this->firstLevelFor($submitter);
+            $reviewer = $this->firstReviewer($submitter, $level, $firstReviewerId);
+
+            DB::transaction(function () use ($document, $submitter, $documentType, $otherType, $description, $attachments, $level, $reviewer, $duplicates) {
+                $oldReference = $document->reference_number;
+                $typeChanged = Document::TYPE_CODES[$documentType] !== Document::TYPE_CODES[$document->document_type];
+                $kept = $attachments === null;
+
+                if (! $kept) {
+                    $this->replaceAttachments($document->attachments()->get(), fn (array $row) => $document->attachments()->create($row), $attachments);
+                }
+
+                $document->update([
+                    'reference_number' => $typeChanged ? $this->nextReferenceNumber($documentType) : $oldReference,
+                    'description' => $description,
+                    'document_type' => $documentType,
+                    'document_type_other' => $documentType === 'Other' ? $otherType : null,
+                    'submitted_at' => now(),
+                    'status' => $this->pendingStatusFor($level),
+                    'cancelled_from' => null,
+                    'review_state' => Document::REVIEW_STATE_NEW,
+                    'duplicate_warning' => $duplicates->documentWarning(),
+                    'current_review_level' => $level,
+                    'first_review_level' => $level,
+                    'first_reviewer_id' => $reviewer->id,
+                    'assigned_reviewer_id' => $reviewer->id,
+                    'assigned_at' => now(),
+                ]);
+
+                if ($typeChanged) {
+                    $this->audit->record(AuditLog::REFERENCE_NUMBER_CHANGED, $submitter, $document, [
+                        'old' => $oldReference,
+                        'new' => $document->reference_number,
+                    ]);
+                }
+                $this->recordSubmission(AuditLog::DOCUMENT_SUBMITTED, $submitter, $document, $duplicates, [
+                    'attachments' => $kept ? $document->attachments()->count() : count($attachments),
+                    'after_cancelling' => true,
+                ]);
+
+                $this->notifications->notify(
+                    $reviewer->id,
+                    $document,
+                    "{$submitter->name} submitted {$document->reference_number} for your review.",
+                );
+            });
+        });
+    }
+
+    /**
+     * Send a cancelled resubmission again, corrected: the change note and the
+     * attachments may change (null keeps them), the type and first reviewer
+     * don't. It replaces the cancelled revision instead of adding one, so the
+     * revision count stays the same. Date Submitted doesn't change.
+     *
+     * @param  list<array<string, mixed>>|null  $attachments  Rows from AttachmentService, or null to keep the current ones.
+     *
+     * @throws ValidationException When a replacement reviewer is needed but missing or not an option.
+     */
+    public function resendCancelledResubmission(
+        Document $document,
+        User $submitter,
+        ?array $attachments,
+        string $changeNote,
+        ?int $chosenReviewerId = null,
+        DuplicateCheck $duplicates = new DuplicateCheck,
+    ): void {
+        $this->savingAttachments($attachments ?? [], fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $chosenReviewerId, $duplicates) {
+            $level = $document->first_review_level;
+            $reviewer = $this->resubmissionReviewerFor($document) ?? $this->replacementReviewer($document, $chosenReviewerId);
+            $revision = $document->latestRevision();
+
+            $revision->update(['change_note' => $changeNote]);
+            if ($attachments !== null) {
+                $this->replaceAttachments(
+                    $revision->attachments()->get(),
+                    fn (array $row) => $revision->attachments()->create([...$row, 'document_id' => $document->id]),
+                    $attachments,
+                );
+            }
+
+            $document->update([
+                'status' => $this->pendingStatusFor($level),
+                'cancelled_from' => null,
+                'review_state' => Document::REVIEW_STATE_NEW,
+                'current_review_level' => $level,
+                'first_reviewer_id' => $reviewer->id,
+                'assigned_reviewer_id' => $reviewer->id,
+                'assigned_at' => now(),
+                'duplicate_warning' => $duplicates->unchanged ? $document->duplicate_warning : $duplicates->documentWarning(),
+            ]);
+
+            $this->recordSubmission(AuditLog::DOCUMENT_RESUBMITTED, $submitter, $document, $duplicates, [
+                'revision_number' => $revision->revision_number,
+                'attachments' => $attachments === null ? $revision->attachments()->count() : count($attachments),
+                'after_cancelling' => true,
+            ]);
+
+            $this->notifications->notify(
+                $reviewer->id,
+                $document,
+                "{$submitter->name} resubmitted {$document->reference_number} (revision {$revision->revision_number}) for your review.",
+            );
+        }));
+    }
+
+    /**
+     * Swap a submission's attachments for new ones. The old rows go now; their
+     * stored files once the transaction has committed, so a failed save
+     * leaves them in place.
+     *
+     * @param  Collection<int, Attachment>  $old
+     * @param  \Closure(array<string, mixed>): mixed  $create
+     * @param  list<array<string, mixed>>  $rows
+     */
+    private function replaceAttachments(Collection $old, \Closure $create, array $rows): void
+    {
+        Attachment::whereKey($old->modelKeys())->delete();
+        foreach ($rows as $row) {
+            $create($row);
+        }
+
+        $paths = $old->pluck('file_path')->filter()->values()->all();
+        DB::afterCommit(fn () => Storage::delete($paths));
     }
 
     /**

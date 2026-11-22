@@ -23,8 +23,12 @@ function megabytes(bytes) {
  * source_type ('link' or 'file'), links (list of strings) and files (list of
  * File). Both lists are kept while switching; onlyChosenSource() sends just
  * the chosen one. Used by submit and resubmit.
+ *
+ * keptFiles: when correcting a cancelled submission, the files it already
+ * has ({ name, size }). With the form field keep_files set, they are sent
+ * again as they are, without choosing them again.
  */
-export default function DocumentSourceField({ form, label = 'Attachments', googleAccountEmail, limits }) {
+export default function DocumentSourceField({ form, label = 'Attachments', googleAccountEmail, limits, keptFiles = [] }) {
     const { data, setData, errors, clearErrors } = form;
     const labelId = useId();
 
@@ -64,7 +68,7 @@ export default function DocumentSourceField({ form, label = 'Attachments', googl
             {data.source_type === 'link' ? (
                 <LinksInput form={form} clear={clear} googleAccountEmail={googleAccountEmail} limits={limits} />
             ) : (
-                <FilesInput form={form} clear={clear} limits={limits} />
+                <FilesInput form={form} clear={clear} limits={limits} keptFiles={keptFiles} />
             )}
 
             <FieldError message={error} />
@@ -152,8 +156,9 @@ function LinksInput({ form, clear, googleAccountEmail, limits }) {
     );
 }
 
-function FilesInput({ form, clear, limits }) {
+function FilesInput({ form, clear, limits, keptFiles }) {
     const { data, setData, errors } = form;
+    const keeping = keptFiles.length > 0 && data.keep_files;
     const input = useRef(null);
     const [notAdded, setNotAdded] = useState([]);
     const [dragging, setDragging] = useState(false);
@@ -186,7 +191,7 @@ function FilesInput({ form, clear, limits }) {
             );
         }
         setNotAdded(problems);
-        if (added.length) setData('files', [...data.files, ...added]);
+        if (added.length) setData((current) => ({ ...current, keep_files: false, files: [...current.files, ...added] }));
     }
 
     function remove(index) {
@@ -194,6 +199,37 @@ function FilesInput({ form, clear, limits }) {
         clear('source_type', 'files');
         setNotAdded([]);
         setData('files', data.files.filter((_, i) => i !== index));
+    }
+
+    if (keeping) {
+        return (
+            <div className="grid gap-2">
+                <div className="rounded-lg border">
+                    <p className="border-b px-3 py-2 text-xs text-muted-foreground">Attached before</p>
+                    <ul className="divide-y">
+                        {keptFiles.map((file) => (
+                            <li key={file.name} className="flex items-center gap-3 px-3 py-2">
+                                <FileIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-sm font-medium">{file.name}</span>
+                                    <span className="block text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+                <div>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setData((current) => ({ ...current, keep_files: false }))}
+                    >
+                        Replace files
+                    </Button>
+                </div>
+            </div>
+        );
     }
 
     return (
@@ -272,6 +308,23 @@ function FilesInput({ form, clear, limits }) {
             {notAdded.map((message) => (
                 <FieldError key={message} message={message} />
             ))}
+
+            {keptFiles.length > 0 && (
+                <div>
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => {
+                            clear('source_type', 'files');
+                            setNotAdded([]);
+                            setData((current) => ({ ...current, keep_files: true, files: [] }));
+                        }}
+                    >
+                        Keep the files attached before
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }

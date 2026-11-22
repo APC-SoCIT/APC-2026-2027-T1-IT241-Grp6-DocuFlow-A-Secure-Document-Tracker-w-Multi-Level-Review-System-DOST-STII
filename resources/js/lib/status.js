@@ -6,6 +6,7 @@ export const STATUS_LABELS = {
     pending_l3_review: 'Pending Level 3 Review',
     returned_to_source: 'Returned to Source',
     approved_complete: 'Approved - Complete',
+    cancelled_by_source: 'Cancelled by Source',
 };
 
 export const ROLE_LABELS = {

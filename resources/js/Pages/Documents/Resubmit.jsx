@@ -45,25 +45,37 @@ function ResubmitToField({ form, resubmitTo }) {
     );
 }
 
-export default function Resubmit({ document, lastReturn, resubmitTo, googleAccountEmail, attachmentLimits }) {
+/**
+ * The resubmission form. With `correcting`, it is the same form filled in
+ * for a cancelled resubmission, to correct and send again.
+ */
+export default function Resubmit({ document, lastReturn, resubmitTo, googleAccountEmail, attachmentLimits, correcting = null }) {
+    const keptFiles = correcting?.files ?? [];
     const form = useForm({
         // Edited Google Docs keep their links, so the last links are filled
-        // in again; uploaded files need a new upload.
+        // in again; uploaded files need a new upload (or, when correcting,
+        // can be kept).
         source_type: document.source_type,
         links: document.links.length ? document.links : [''],
         files: [],
-        change_note: '',
+        keep_files: keptFiles.length > 0,
+        change_note: correcting?.change_note ?? '',
         first_reviewer_id: '',
     });
     const { data, setData, processing, progress, errors } = form;
-    const { submit, dialog } = useConfirmableSubmit(form, route('documents.resubmit', document.id));
+    const { submit, dialog } = useConfirmableSubmit(
+        form,
+        correcting ? route('documents.cancelled.update', document.id) : route('documents.resubmit', document.id),
+    );
     const name = document.reference_number;
-    const backTo = route('documents.show', document.id);
+    const title = correcting ? `Edit ${name}` : `Resubmit ${name}`;
+    // A cancelled document's own page sends the submitter back here.
+    const backTo = correcting ? route('documents.index') : route('documents.show', document.id);
     const noReviewer = !resubmitTo.reviewer && resubmitTo.reviewers.length === 0;
 
     return (
         <AuthenticatedLayout
-            title={`Resubmit ${name}`}
+            title={title}
             back={{ fallback: backTo }}
             surface
             actions={
@@ -83,10 +95,22 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
                 </>
             }
         >
-            <Head title={`Resubmit ${name}`} />
+            <Head title={title} />
 
             <form id={FORM_ID} onSubmit={submit} noValidate className="grid gap-x-12 gap-y-10 lg:grid-cols-2">
                 <section className="grid content-start gap-5">
+                    {correcting && (
+                        <ReviewerNote>
+                            You cancelled this resubmission
+                            {correcting.reason && (
+                                <>
+                                    : <span className="font-medium">“{correcting.reason}”</span>
+                                </>
+                            )}
+                            . Make your corrections and resubmit it.
+                        </ReviewerNote>
+                    )}
+
                     {lastReturn && <ReturnNotice lastReturn={lastReturn} />}
 
                     <div className="grid gap-2">
@@ -118,6 +142,7 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
                         label="Updated attachments"
                         googleAccountEmail={googleAccountEmail}
                         limits={attachmentLimits}
+                        keptFiles={keptFiles}
                     />
                 </section>
             </form>

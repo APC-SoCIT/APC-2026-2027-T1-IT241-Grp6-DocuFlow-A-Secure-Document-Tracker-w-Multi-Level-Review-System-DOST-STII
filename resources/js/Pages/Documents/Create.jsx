@@ -68,18 +68,37 @@ function FirstReviewerField({ form, firstReview }) {
     return <ReviewerSelect form={form} label={label} reviewers={reviewers} />;
 }
 
-export default function Create({ documentTypes, firstReview, googleAccountEmail, attachmentLimits }) {
+/**
+ * The submission form. With `document` and `correcting`, it is the same form
+ * filled in for a cancelled first submission, to correct and send again.
+ */
+export default function Create({
+    documentTypes,
+    firstReview,
+    googleAccountEmail,
+    attachmentLimits,
+    document = null,
+    correcting = null,
+}) {
+    const keptFiles = correcting?.files ?? [];
     const form = useForm({
-        document_type: '',
-        document_type_other: '',
-        description: '',
-        source_type: 'link', // 'link' or 'file'
-        links: [''],
+        document_type: document?.document_type ?? '',
+        document_type_other: document?.document_type_other ?? '',
+        description: document?.description ?? '',
+        source_type: document?.source_type ?? 'link', // 'link' or 'file'
+        links: document?.links.length ? document.links : [''],
         files: [],
-        first_reviewer_id: '',
+        keep_files: keptFiles.length > 0,
+        first_reviewer_id: document?.first_reviewer_id ? String(document.first_reviewer_id) : '',
     });
     const { data, setData, processing, progress, errors } = form;
-    const { submit, dialog } = useConfirmableSubmit(form, route('documents.store'));
+    const { submit, dialog } = useConfirmableSubmit(
+        form,
+        document ? route('documents.cancelled.update', document.id) : route('documents.store'),
+    );
+    const title = document ? `Edit ${document.reference_number}` : 'Submit document';
+    // The reference number follows the type: a new type gets a new number.
+    const typeChanged = document && data.document_type && data.document_type !== document.document_type;
     const now = useNow();
     const isOther = data.document_type === 'Other';
     // Nobody active at the first level: the document can't be sent anywhere.
@@ -87,7 +106,7 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
 
     return (
         <AuthenticatedLayout
-            title="Submit document"
+            title={title}
             back={{ fallback: route('documents.index') }}
             surface
             actions={
@@ -107,7 +126,7 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
                 </>
             }
         >
-            <Head title="Submit document" />
+            <Head title={title} />
 
             <form
                 id={FORM_ID}
@@ -116,6 +135,18 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
                 className="grid gap-x-12 gap-y-10 lg:grid-cols-2"
             >
                 <section className="grid content-start gap-5">
+                    {correcting && (
+                        <ReviewerNote>
+                            You cancelled this submission
+                            {correcting.reason && (
+                                <>
+                                    : <span className="font-medium">“{correcting.reason}”</span>
+                                </>
+                            )}
+                            . Make your corrections and submit it again.
+                        </ReviewerNote>
+                    )}
+
                     <h2 className="text-sm font-semibold">Document</h2>
 
                     <div className="grid gap-5 sm:grid-cols-2">
@@ -134,6 +165,11 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
                                 </SelectContent>
                             </Select>
                             <FieldError message={errors.document_type} />
+                            {typeChanged && (
+                                <p className="text-xs text-muted-foreground">
+                                    A new type gets a new reference number in place of {document.reference_number}.
+                                </p>
+                            )}
                         </div>
 
                         {isOther && (
@@ -190,6 +226,7 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
                         label="Attachments"
                         googleAccountEmail={googleAccountEmail}
                         limits={attachmentLimits}
+                        keptFiles={keptFiles}
                     />
                 </section>
 

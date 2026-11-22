@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attachment;
+use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\User;
 use App\Services\AttachmentService;
@@ -20,7 +21,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * UC-02: Submit / Resubmit Document.
+ * UC-02: Submit / Resubmit Document, and Cancel Submission.
  */
 class SubmissionController extends Controller
 {
@@ -49,20 +50,10 @@ class SubmissionController extends Controller
             $this->deny(self::CANNOT_SUBMIT);
         }
 
-        $submitter = $request->user();
-        $level = $this->workflow->firstLevelFor($submitter);
-
         return Inertia::render('Documents/Create', [
             ...$this->attachmentProps(),
             'documentTypes' => Document::TYPES,
-            // Who the document goes to first. At Level 3 (a Section Head's
-            // document) it is the Division Chief, shown but not chosen.
-            'firstReview' => [
-                'level' => $level,
-                'label' => self::REVIEWER_LABELS[$level],
-                'reviewers' => $this->workflow->firstReviewerOptionsFor($submitter),
-                'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
-            ],
+            'firstReview' => $this->firstReviewProps($request->user()),
         ]);
     }
 
@@ -77,24 +68,7 @@ class SubmissionController extends Controller
             $this->deny(self::CANNOT_SUBMIT);
         }
 
-        $level = $this->workflow->firstLevelFor($submitter);
-        $options = $this->workflow->firstReviewerOptionsFor($submitter);
-        if ($options->isEmpty()) {
-            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
-        }
-        $validated = $request->validate([
-            'description' => ['nullable', 'string', 'max:2000'],
-            'document_type' => ['required', Rule::in(Document::TYPES)],
-            // "Other" needs the submitter to say what kind of document it is.
-            'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
-            ...$this->attachmentRules($request),
-            // Level 3 has no choice: the service assigns the Division Chief.
-            'first_reviewer_id' => $level === 3 ? ['exclude'] : $this->reviewerRules($submitter, $options),
-        ], [
-            ...$this->attachmentMessages(),
-            ...$this->reviewerMessages($level),
-            'document_type_other.required' => 'Type what kind of document this is.',
-        ], $this->attachmentAttributes($request));
+        $validated = $this->validateSubmission($request, $submitter);
 
         // A likely duplicate is only saved once the submitter confirms it.
         $duplicates = $this->duplicateCheck($validated);
@@ -124,29 +98,11 @@ class SubmissionController extends Controller
     public function editResubmission(Request $request, Document $document): Response
     {
         $this->authorizeResubmission($request, $document);
-        $latest = $document->latestAttachments();
-        $level = $document->first_review_level;
-        $goesBackTo = $this->workflow->resubmissionReviewerFor($document);
 
         return Inertia::render('Documents/Resubmit', [
             ...$this->attachmentProps(),
-            'document' => [
-                'id' => $document->id,
-                'reference_number' => $document->reference_number,
-                // An edited Google Doc keeps its link, so the last links are
-                // filled in again. Uploaded files need a new upload.
-                'source_type' => $latest->first()?->kind ?? Attachment::KIND_LINK,
-                'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
-            ],
-            // Back to the first reviewer, or a picker when they are no longer available.
-            'resubmitTo' => [
-                'level' => $level,
-                'label' => self::REVIEWER_LABELS[$level],
-                'reviewer' => $goesBackTo?->only(['id', 'name', 'email']),
-                'previousReviewer' => $document->firstReviewer?->name,
-                'reviewers' => $goesBackTo ? [] : $this->workflow->resubmissionOptionsFor($document),
-                'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
-            ],
+            'document' => $this->resubmissionDocumentProps($document),
+            'resubmitTo' => $this->resubmitToProps($document),
             // Shown above the form so the changes can be made against them.
             'lastReturn' => $document->latestReturnSummary(),
         ]);
@@ -161,26 +117,11 @@ class SubmissionController extends Controller
     {
         $this->authorizeResubmission($request, $document);
 
-        $submitter = $request->user();
-        $needsReplacement = $this->workflow->resubmissionReviewerFor($document) === null;
-        $options = $this->workflow->resubmissionOptionsFor($document);
-        if ($needsReplacement && $options->isEmpty()) {
-            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
-        }
-
-        $validated = $request->validate([
-            ...$this->attachmentRules($request),
-            'change_note' => ['required', 'string', 'max:2000'],
-            'first_reviewer_id' => $needsReplacement ? $this->reviewerRules($submitter, $options) : ['exclude'],
-        ], [
-            ...$this->attachmentMessages(),
-            ...$this->reviewerMessages($document->first_review_level),
-            'change_note.required' => 'Describe what you changed in this revision.',
-        ], $this->attachmentAttributes($request));
+        $validated = $this->validateResubmission($request, $document);
 
         // Nothing changed, or a likely duplicate of another document: only
         // saved once the submitter confirms it.
-        $duplicates = $this->duplicateCheck($validated, $document);
+        $duplicates = $this->duplicateCheck($validated, $document, $document->latestAttachments());
         if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
             return redirect()->route('documents.resubmit.edit', $document)->with('submissionWarning', $duplicates->warning());
         }
@@ -188,7 +129,7 @@ class SubmissionController extends Controller
         // Earlier attachments stay: the original and each revision keep their own.
         $this->workflow->resubmit(
             $document,
-            $submitter,
+            $request->user(),
             $this->attachmentRowsFrom($validated),
             $validated['change_note'],
             isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
@@ -201,6 +142,148 @@ class SubmissionController extends Controller
         );
     }
 
+    /**
+     * Cancel Submission, before the first reviewer opens it. The submitter
+     * goes straight to the filled-in form to correct it.
+     */
+    public function cancel(Request $request, Document $document): RedirectResponse
+    {
+        $validated = $request->validate(
+            ['reason' => ['required', 'string', 'max:500']],
+            ['reason.required' => 'Give a reason for cancelling.'],
+        );
+
+        if ($blocked = $this->workflow->cancel($document, $request->user(), $validated['reason'])) {
+            $this->deny($blocked);
+        }
+
+        return redirect()->route('documents.cancelled.edit', $document)->with(
+            'success',
+            "Submission of {$document->reference_number} cancelled. Make your corrections and submit it again.",
+        );
+    }
+
+    /**
+     * The filled-in form for a cancelled document: the submission form
+     * (every field can change) for a cancelled first submission, or the
+     * resubmission form (type and first reviewer locked) for a cancelled
+     * resubmission.
+     */
+    public function editCancelled(Request $request, Document $document): Response
+    {
+        $this->authorizeCancelled($request, $document);
+        $current = $document->latestAttachments();
+
+        // What the form shows about the cancelled submission.
+        $correcting = [
+            'reason' => AuditLog::where('document_id', $document->id)
+                ->where('action', AuditLog::SUBMISSION_CANCELLED)
+                ->latest('id')
+                ->first()?->details['reason'] ?? null,
+            // Uploaded files can be kept instead of choosing them again.
+            'files' => $current->where('kind', Attachment::KIND_FILE)
+                ->map(fn (Attachment $a) => ['name' => $a->file_name, 'size' => $a->file_size])
+                ->values(),
+        ];
+
+        if ($document->cancelled_from === Document::CANCELLED_FROM_SUBMISSION) {
+            return Inertia::render('Documents/Create', [
+                ...$this->attachmentProps(),
+                'documentTypes' => Document::TYPES,
+                'firstReview' => $this->firstReviewProps($request->user()),
+                'document' => [
+                    'id' => $document->id,
+                    'reference_number' => $document->reference_number,
+                    'document_type' => $document->document_type,
+                    'document_type_other' => $document->document_type_other,
+                    'description' => $document->description,
+                    'source_type' => $current->first()?->kind ?? Attachment::KIND_LINK,
+                    'links' => $current->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
+                    'first_reviewer_id' => $document->first_reviewer_id,
+                ],
+                'correcting' => $correcting,
+            ]);
+        }
+
+        return Inertia::render('Documents/Resubmit', [
+            ...$this->attachmentProps(),
+            'document' => $this->resubmissionDocumentProps($document),
+            'resubmitTo' => $this->resubmitToProps($document),
+            'lastReturn' => $document->latestReturnSummary(),
+            'correcting' => [...$correcting, 'change_note' => $document->latestRevision()?->change_note],
+        ]);
+    }
+
+    /**
+     * Send a cancelled document again, corrected, with the same checks as a
+     * submission or resubmission (validation, duplicate check, assign,
+     * notify).
+     */
+    public function updateCancelled(Request $request, Document $document): RedirectResponse
+    {
+        $this->authorizeCancelled($request, $document);
+        $submitter = $request->user();
+
+        // Keep the uploaded files instead of choosing them again.
+        $current = $document->latestAttachments();
+        $keepingFiles = $request->boolean('keep_files')
+            && $request->input('source_type') === Attachment::KIND_FILE
+            && ! $request->hasFile('files')
+            && $current->isNotEmpty()
+            && $current->every(fn (Attachment $a) => $a->kind === Attachment::KIND_FILE);
+
+        $back = fn (DuplicateCheck $duplicates) => redirect()
+            ->route('documents.cancelled.edit', $document)
+            ->with('submissionWarning', $duplicates->warning());
+
+        if ($document->cancelled_from === Document::CANCELLED_FROM_SUBMISSION) {
+            $validated = $this->validateSubmission($request, $submitter, $keepingFiles);
+            $duplicates = $keepingFiles
+                ? $this->duplicates->checkKept($current, $document)
+                : $this->duplicateCheck($validated, $document);
+            if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
+                return $back($duplicates);
+            }
+
+            $this->workflow->resendCancelledSubmission(
+                $document,
+                $submitter,
+                $validated['document_type'],
+                $validated['document_type_other'] ?? null,
+                $validated['description'] ?? null,
+                $keepingFiles ? null : $this->attachmentRowsFrom($validated),
+                isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
+                $duplicates,
+            );
+            $done = 'submitted';
+        } else {
+            $validated = $this->validateResubmission($request, $document, $keepingFiles);
+            // "Nothing changed" compares with the submission before the cancelled one.
+            $previous = $this->submissionBeforeTheCancelledOne($document);
+            $duplicates = $keepingFiles
+                ? $this->duplicates->checkKept($current, $document, $previous)
+                : $this->duplicateCheck($validated, $document, $previous);
+            if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
+                return $back($duplicates);
+            }
+
+            $this->workflow->resendCancelledResubmission(
+                $document,
+                $submitter,
+                $keepingFiles ? null : $this->attachmentRowsFrom($validated),
+                $validated['change_note'],
+                isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
+                $duplicates,
+            );
+            $done = 'resubmitted';
+        }
+
+        return redirect()->route('documents.show', $document)->with(
+            'success',
+            "Document {$document->reference_number} {$done}. Status: {$document->statusLabel()}.",
+        );
+    }
+
     private function authorizeResubmission(Request $request, Document $document): void
     {
         if ($document->submitted_by !== $request->user()->id) {
@@ -210,6 +293,143 @@ class SubmissionController extends Controller
         if ($document->status !== Document::STATUS_RETURNED) {
             $this->deny("{$document->reference_number} can only be resubmitted after it is returned. Its status is {$document->statusLabel()}.");
         }
+    }
+
+    private function authorizeCancelled(Request $request, Document $document): void
+    {
+        if ($document->submitted_by !== $request->user()->id) {
+            $this->deny("Only the submitter can correct {$document->reference_number}.");
+        }
+
+        if ($document->status !== Document::STATUS_CANCELLED) {
+            $this->deny("{$document->reference_number} is not cancelled. Its status is {$document->statusLabel()}.");
+        }
+    }
+
+    /**
+     * Fields of a (first) submission.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateSubmission(Request $request, User $submitter, bool $keepingFiles = false): array
+    {
+        $level = $this->workflow->firstLevelFor($submitter);
+        $options = $this->workflow->firstReviewerOptionsFor($submitter);
+        if ($options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
+        }
+
+        return $request->validate([
+            'description' => ['nullable', 'string', 'max:2000'],
+            'document_type' => ['required', Rule::in(Document::TYPES)],
+            // "Other" needs the submitter to say what kind of document it is.
+            'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
+            ...$this->attachmentRules($request, $keepingFiles),
+            // Level 3 has no choice: the service assigns the Division Chief.
+            'first_reviewer_id' => $level === 3 ? ['exclude'] : $this->reviewerRules($submitter, $options),
+        ], [
+            ...$this->attachmentMessages(),
+            ...$this->reviewerMessages($level),
+            'document_type_other.required' => 'Type what kind of document this is.',
+        ], $this->attachmentAttributes($request));
+    }
+
+    /**
+     * Fields of a resubmission. The reviewer is only asked for when the
+     * first reviewer is no longer available.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateResubmission(Request $request, Document $document, bool $keepingFiles = false): array
+    {
+        $needsReplacement = $this->workflow->resubmissionReviewerFor($document) === null;
+        $options = $this->workflow->resubmissionOptionsFor($document);
+        if ($needsReplacement && $options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
+        }
+
+        return $request->validate([
+            ...$this->attachmentRules($request, $keepingFiles),
+            'change_note' => ['required', 'string', 'max:2000'],
+            'first_reviewer_id' => $needsReplacement ? $this->reviewerRules($request->user(), $options) : ['exclude'],
+        ], [
+            ...$this->attachmentMessages(),
+            ...$this->reviewerMessages($document->first_review_level),
+            'change_note.required' => 'Describe what you changed in this revision.',
+        ], $this->attachmentAttributes($request));
+    }
+
+    /**
+     * The attachments of the submission before the cancelled resubmission:
+     * the previous revision's, or the original's.
+     *
+     * @return Collection<int, Attachment>
+     */
+    private function submissionBeforeTheCancelledOne(Document $document): Collection
+    {
+        $cancelled = $document->latestRevision();
+        $previous = $document->revisions()->where('revision_number', '<', $cancelled->revision_number)
+            ->orderByDesc('revision_number')
+            ->first();
+
+        return $previous?->attachments()->get() ?? $document->attachments()->get();
+    }
+
+    /**
+     * Who the document goes to first. At Level 3 (a Section Head's document)
+     * it is the Division Chief, shown but not chosen.
+     *
+     * @return array<string, mixed>
+     */
+    private function firstReviewProps(User $submitter): array
+    {
+        $level = $this->workflow->firstLevelFor($submitter);
+
+        return [
+            'level' => $level,
+            'label' => self::REVIEWER_LABELS[$level],
+            'reviewers' => $this->workflow->firstReviewerOptionsFor($submitter),
+            'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
+        ];
+    }
+
+    /**
+     * The resubmission form's document: an edited Google Doc keeps its link,
+     * so the last links are filled in again. Uploaded files need a new
+     * upload (or, when correcting a cancelled resubmission, can be kept).
+     *
+     * @return array<string, mixed>
+     */
+    private function resubmissionDocumentProps(Document $document): array
+    {
+        $latest = $document->latestAttachments();
+
+        return [
+            'id' => $document->id,
+            'reference_number' => $document->reference_number,
+            'source_type' => $latest->first()?->kind ?? Attachment::KIND_LINK,
+            'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
+        ];
+    }
+
+    /**
+     * Back to the first reviewer, or a picker when they are no longer available.
+     *
+     * @return array<string, mixed>
+     */
+    private function resubmitToProps(Document $document): array
+    {
+        $level = $document->first_review_level;
+        $goesBackTo = $this->workflow->resubmissionReviewerFor($document);
+
+        return [
+            'level' => $level,
+            'label' => self::REVIEWER_LABELS[$level],
+            'reviewer' => $goesBackTo?->only(['id', 'name', 'email']),
+            'previousReviewer' => $document->firstReviewer?->name,
+            'reviewers' => $goesBackTo ? [] : $this->workflow->resubmissionOptionsFor($document),
+            'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
+        ];
     }
 
     /**
@@ -259,11 +479,12 @@ class SubmissionController extends Controller
     /**
      * Attachment rules, the same for submit and resubmit: 1 to 5 Google
      * Workspace links, OR 1 to 5 .pdf/.docx/.xlsx files of up to 10 MB
-     * each. Never both.
+     * each. Never both. When correcting a cancelled document, its uploaded
+     * files may be kept instead ($keepingFiles).
      *
      * @return array<string, mixed>
      */
-    private function attachmentRules(Request $request): array
+    private function attachmentRules(Request $request, bool $keepingFiles = false): array
     {
         return [
             'source_type' => [
@@ -290,8 +511,8 @@ class SubmissionController extends Controller
                 },
                 'distinct',
             ],
-            'files' => ['exclude_unless:source_type,file', 'required', 'array', 'max:'.AttachmentService::MAX_FILES],
-            'files.*' => [
+            'files' => $keepingFiles ? ['exclude'] : ['exclude_unless:source_type,file', 'required', 'array', 'max:'.AttachmentService::MAX_FILES],
+            'files.*' => $keepingFiles ? ['exclude'] : [
                 'exclude_unless:source_type,file',
                 'bail',
                 'required',
@@ -355,18 +576,20 @@ class SubmissionController extends Controller
     }
 
     /**
-     * Check the validated links or files for duplicates (and, when
-     * resubmitting, for "nothing changed").
+     * Check the validated links or files for duplicates of other documents
+     * and, when $previous is given, for "nothing changed" since it.
      *
      * @param  array<string, mixed>  $validated
+     * @param  Collection<int, Attachment>|null  $previous
      */
-    private function duplicateCheck(array $validated, ?Document $document = null): DuplicateCheck
+    private function duplicateCheck(array $validated, ?Document $document = null, ?Collection $previous = null): DuplicateCheck
     {
         return $this->duplicates->check(
             $validated['source_type'],
             $validated['links'] ?? [],
             $validated['files'] ?? [],
             $document,
+            $previous,
         );
     }
 }

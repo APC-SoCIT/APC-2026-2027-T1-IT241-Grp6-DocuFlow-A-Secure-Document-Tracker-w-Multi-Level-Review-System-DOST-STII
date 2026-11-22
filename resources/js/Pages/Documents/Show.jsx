@@ -1,4 +1,5 @@
 import AttachmentList from '@/Components/AttachmentList';
+import CancelSubmission from '@/Components/CancelSubmission';
 import DocumentHistory from '@/Components/DocumentHistory';
 import DocumentPreview from '@/Components/DocumentPreview';
 import ReturnNotice from '@/Components/ReturnNotice';
@@ -12,7 +13,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime } from '@/lib/format';
 import { Head, Link } from '@inertiajs/react';
-import { CopyIcon } from 'lucide-react';
+import { BanIcon, CopyIcon } from 'lucide-react';
 import { useState } from 'react';
 
 function Detail({ label, children, wide = false }) {
@@ -24,7 +25,17 @@ function Detail({ label, children, wide = false }) {
     );
 }
 
-export default function Show({ document, revisions, reviews, originalAttachments, lastReturn, canResubmit, review }) {
+export default function Show({
+    document,
+    revisions,
+    reviews,
+    originalAttachments,
+    lastReturn,
+    canResubmit,
+    canCancel,
+    cancelledBySubmitter,
+    review,
+}) {
     const title = document.reference_number;
     const reviewController = useReview(document.id, review);
 
@@ -47,12 +58,12 @@ export default function Show({ document, revisions, reviews, originalAttachments
             actions={
                 review ? (
                     <ReviewActions controller={reviewController} />
+                ) : canResubmit ? (
+                    <Button asChild>
+                        <Link href={route('documents.resubmit.edit', document.id)}>Resubmit</Link>
+                    </Button>
                 ) : (
-                    canResubmit && (
-                        <Button asChild>
-                            <Link href={route('documents.resubmit.edit', document.id)}>Resubmit</Link>
-                        </Button>
-                    )
+                    canCancel && <CancelSubmission documentId={document.id} />
                 )
             }
         >
@@ -74,6 +85,15 @@ export default function Show({ document, revisions, reviews, originalAttachments
                 <div className="space-y-4 lg:col-span-5">
                     {/* Returned to Source: the latest return remarks come first. */}
                     {lastReturn && <ReturnNotice lastReturn={lastReturn} />}
+
+                    {/* Seen by a reviewer who opens it from an older notification. */}
+                    {cancelledBySubmitter && (
+                        <Alert>
+                            <BanIcon aria-hidden="true" />
+                            <AlertTitle>This document was cancelled by the submitter</AlertTitle>
+                            <AlertDescription>There is nothing to review until it is submitted again.</AlertDescription>
+                        </Alert>
+                    )}
 
                     <Card className="gap-3">
                         <CardHeader>

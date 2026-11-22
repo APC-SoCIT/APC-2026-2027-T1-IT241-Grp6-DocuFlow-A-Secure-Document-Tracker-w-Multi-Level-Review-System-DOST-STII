@@ -11,6 +11,7 @@ use App\Services\TatService;
 use App\Services\WorkflowService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -167,13 +168,18 @@ class DocumentController extends Controller
 
     /**
      * The document screen: preview beside details, and the review actions
-     * for the assigned reviewer.
+     * for the assigned reviewer. A cancelled document opens its filled-in
+     * form for the submitter; anyone else sees that it was cancelled.
      */
-    public function show(Request $request, Document $document): Response
+    public function show(Request $request, Document $document): Response|RedirectResponse
     {
         $user = $request->user();
         if (! $document->isVisibleTo($user)) {
             $this->deny("You don't have access to {$document->reference_number}. Only its Document Source and its reviewers can open it.");
+        }
+
+        if ($document->status === Document::STATUS_CANCELLED && $document->submitted_by === $user->id) {
+            return redirect()->route('documents.cancelled.edit', $document);
         }
 
         $this->workflow->markOpenedBy($document, $user);
@@ -206,6 +212,9 @@ class DocumentController extends Controller
                 : null,
             'canResubmit' => $document->submitted_by === $user->id
                 && $document->status === Document::STATUS_RETURNED,
+            // Cancel Submission: only until the first reviewer opens it.
+            'canCancel' => $this->workflow->canCancel($document, $user),
+            'cancelledBySubmitter' => $document->status === Document::STATUS_CANCELLED,
             'review' => $this->reviewPanelFor($user, $document),
         ]);
     }
