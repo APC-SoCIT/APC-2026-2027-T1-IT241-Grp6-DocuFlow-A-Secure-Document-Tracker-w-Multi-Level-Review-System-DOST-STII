@@ -6,6 +6,8 @@ use App\Models\Attachment;
 use App\Models\Document;
 use App\Models\User;
 use App\Services\AttachmentService;
+use App\Services\DuplicateCheck;
+use App\Services\DuplicateCheckService;
 use App\Services\WorkflowService;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -35,6 +37,7 @@ class SubmissionController extends Controller
     public function __construct(
         private WorkflowService $workflow,
         private AttachmentService $attachments,
+        private DuplicateCheckService $duplicates,
     ) {}
 
     /**
@@ -93,6 +96,12 @@ class SubmissionController extends Controller
             'document_type_other.required' => 'Type what kind of document this is.',
         ], $this->attachmentAttributes($request));
 
+        // A likely duplicate is only saved once the submitter confirms it.
+        $duplicates = $this->duplicateCheck($validated);
+        if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
+            return redirect()->route('documents.create')->with('submissionWarning', $duplicates->warning());
+        }
+
         $document = $this->workflow->submit(
             $submitter,
             $validated['document_type'],
@@ -100,6 +109,7 @@ class SubmissionController extends Controller
             $validated['description'] ?? null,
             $this->attachmentRowsFrom($validated),
             isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
+            $duplicates,
         );
 
         return redirect()->route('documents.show', $document)->with(
@@ -168,6 +178,13 @@ class SubmissionController extends Controller
             'change_note.required' => 'Describe what you changed in this revision.',
         ], $this->attachmentAttributes($request));
 
+        // Nothing changed, or a likely duplicate of another document: only
+        // saved once the submitter confirms it.
+        $duplicates = $this->duplicateCheck($validated, $document);
+        if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
+            return redirect()->route('documents.resubmit.edit', $document)->with('submissionWarning', $duplicates->warning());
+        }
+
         // Earlier attachments stay: the original and each revision keep their own.
         $this->workflow->resubmit(
             $document,
@@ -175,6 +192,7 @@ class SubmissionController extends Controller
             $this->attachmentRowsFrom($validated),
             $validated['change_note'],
             isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
+            $duplicates,
         );
 
         return redirect()->route('documents.show', $document)->with(
@@ -334,5 +352,21 @@ class SubmissionController extends Controller
         return $validated['source_type'] === Attachment::KIND_LINK
             ? $this->attachments->linkRows($validated['links'])
             : $this->attachments->storeUploads($validated['files']);
+    }
+
+    /**
+     * Check the validated links or files for duplicates (and, when
+     * resubmitting, for "nothing changed").
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function duplicateCheck(array $validated, ?Document $document = null): DuplicateCheck
+    {
+        return $this->duplicates->check(
+            $validated['source_type'],
+            $validated['links'] ?? [],
+            $validated['files'] ?? [],
+            $document,
+        );
     }
 }

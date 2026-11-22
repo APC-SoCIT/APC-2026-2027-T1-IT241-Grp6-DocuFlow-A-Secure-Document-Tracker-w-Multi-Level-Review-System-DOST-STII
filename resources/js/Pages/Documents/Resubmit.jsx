@@ -1,7 +1,8 @@
-import DocumentSourceField, { onlyChosenSource } from '@/Components/DocumentSourceField';
+import DocumentSourceField from '@/Components/DocumentSourceField';
 import FieldError from '@/Components/FieldError';
 import ReturnNotice from '@/Components/ReturnNotice';
 import ReviewerSelect, { ReviewerNote } from '@/Components/ReviewerSelect';
+import SubmissionWarningDialog, { useConfirmableSubmit } from '@/Components/SubmissionWarningDialog';
 import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Label } from '@/Components/ui/label';
@@ -54,16 +55,11 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
         change_note: '',
         first_reviewer_id: '',
     });
-    const { data, setData, post, processing, progress, errors, transform } = form;
+    const { data, setData, processing, progress, errors } = form;
+    const { submit, dialog } = useConfirmableSubmit(form, route('documents.resubmit', document.id));
     const name = document.reference_number;
     const backTo = route('documents.show', document.id);
     const noReviewer = !resubmitTo.reviewer && resubmitTo.reviewers.length === 0;
-
-    function submit(event) {
-        event.preventDefault();
-        transform(onlyChosenSource);
-        post(route('documents.resubmit', document.id), { forceFormData: true });
-    }
 
     return (
         <AuthenticatedLayout
@@ -125,6 +121,8 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
                     />
                 </section>
             </form>
+
+            <SubmissionWarningDialog {...dialog} />
         </AuthenticatedLayout>
     );
 }

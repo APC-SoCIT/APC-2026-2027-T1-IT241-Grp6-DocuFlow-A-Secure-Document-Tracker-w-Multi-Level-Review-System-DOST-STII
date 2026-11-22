@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -46,7 +47,8 @@ class DocumentWorkflowTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'links' => ['https://docs.google.com/document/d/abc123/edit'],
+            // A different Google file each time, so no submission is a duplicate.
+            'links' => ['https://docs.google.com/document/d/'.Str::random(12).'/edit'],
             'first_reviewer_id' => $this->l1->id,
             ...$overrides,
         ])->assertSessionHasNoErrors();
@@ -135,7 +137,7 @@ class DocumentWorkflowTest extends TestCase
 
             $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
                 'source_type' => 'link',
-                'links' => ['https://docs.google.com/document/d/abc123v2/edit'],
+                'links' => ["https://docs.google.com/document/d/level{$level}-v2/edit"],
                 'change_note' => 'Addressed the remarks.',
             ])->assertSessionHasNoErrors();
 
@@ -159,8 +161,8 @@ class DocumentWorkflowTest extends TestCase
      */
     public function test_revisions_come_only_from_resubmission_and_reviews_target_the_latest_submission(): void
     {
-        $originalLink = 'https://docs.google.com/document/d/abc123/edit';
         $document = $this->submit();
+        $originalLink = $document->attachments()->value('url');
         $this->assertSame(0, $document->revisions()->count(), 'a new submission has no revisions');
 
         // Returned: the review is of the original submission.
@@ -317,7 +319,7 @@ class DocumentWorkflowTest extends TestCase
         $store = fn (User $submitter, ?User $reviewer) => $this->actingAs($submitter)->post(route('documents.store'), [
             'document_type' => 'Report',
             'source_type' => 'link',
-            'links' => ['https://docs.google.com/document/d/l1l2/edit'],
+            'links' => ['https://docs.google.com/document/d/'.Str::random(12).'/edit'],
             'first_reviewer_id' => $reviewer?->id,
         ]);
 
@@ -405,7 +407,7 @@ class DocumentWorkflowTest extends TestCase
         $post = fn (array $data) => $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
-            'links' => ['https://docs.google.com/document/d/x/edit'],
+            'links' => ['https://docs.google.com/document/d/'.Str::random(12).'/edit'],
             'first_reviewer_id' => $this->l1->id,
             ...$data,
         ]);

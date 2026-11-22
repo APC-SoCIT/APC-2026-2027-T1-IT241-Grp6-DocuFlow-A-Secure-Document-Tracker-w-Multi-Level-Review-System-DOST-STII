@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
 
@@ -83,7 +84,8 @@ class ResubmitTest extends TestCase
     {
         return $this->actingAs($submitter)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
-            'links' => ['https://docs.google.com/document/d/v2/edit'],
+            // A new Google file each time, so nothing is "unchanged".
+            'links' => ['https://docs.google.com/document/d/'.Str::random(12).'/edit'],
             'change_note' => 'Fixed.',
             ...$data,
         ]);

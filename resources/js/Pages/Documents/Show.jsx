@@ -6,11 +6,13 @@ import ReviewPanel, { ReviewActions, useReview } from '@/Components/ReviewPanel'
 import ReviewState from '@/Components/ReviewState';
 import StatusBadge from '@/Components/StatusBadge';
 import Tat from '@/Components/Tat';
+import { Alert, AlertDescription, AlertTitle } from '@/Components/ui/alert';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime } from '@/lib/format';
 import { Head, Link } from '@inertiajs/react';
+import { CopyIcon } from 'lucide-react';
 import { useState } from 'react';
 
 function Detail({ label, children, wide = false }) {
@@ -112,6 +114,16 @@ export default function Show({ document, revisions, reviews, originalAttachments
                             </dl>
                         </CardContent>
                     </Card>
+
+                    {review?.duplicateWarning && (
+                        <Alert className="border-status-pending/25 bg-status-pending-bg text-status-pending">
+                            <CopyIcon aria-hidden="true" />
+                            <AlertTitle>{review.duplicateWarning}</AlertTitle>
+                            <AlertDescription className="text-status-pending/90">
+                                The submitter was warned and submitted it anyway.
+                            </AlertDescription>
+                        </Alert>
+                    )}
 
                     {review && <ReviewPanel controller={reviewController} />}
 

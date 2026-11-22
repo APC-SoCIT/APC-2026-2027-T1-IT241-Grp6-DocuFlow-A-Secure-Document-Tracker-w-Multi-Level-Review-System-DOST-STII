@@ -37,6 +37,9 @@ class HandleInertiaRequests extends Middleware
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'error' => fn () => $request->session()->get('error'),
+                // A duplicate or "nothing changed" warning the submit and
+                // resubmit forms ask the submitter to confirm.
+                'submissionWarning' => fn () => $request->session()->get('submissionWarning'),
             ],
             // Drives the count bubble on the sidebar's Notifications item.
             'unreadNotifications' => fn () => $request->user()

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Review;
 use App\Models\User;
@@ -58,6 +59,7 @@ class WorkflowService
         private TatService $tat,
         private NotificationService $notifications,
         private AttachmentService $attachments,
+        private AuditService $audit,
     ) {}
 
     /**
@@ -202,12 +204,13 @@ class WorkflowService
         ?string $description,
         array $attachments,
         ?int $firstReviewerId,
+        DuplicateCheck $duplicates = new DuplicateCheck,
     ): Document {
-        return $this->savingAttachments($attachments, function () use ($submitter, $documentType, $otherType, $description, $attachments, $firstReviewerId) {
+        return $this->savingAttachments($attachments, function () use ($submitter, $documentType, $otherType, $description, $attachments, $firstReviewerId, $duplicates) {
             $level = $this->firstLevelFor($submitter);
             $reviewer = $this->firstReviewer($submitter, $level, $firstReviewerId);
 
-            return DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $attachments, $level, $reviewer) {
+            return DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $attachments, $level, $reviewer, $duplicates) {
                 $document = Document::create([
                     'reference_number' => $this->nextReferenceNumber($documentType),
                     'description' => $description,
@@ -216,6 +219,7 @@ class WorkflowService
                     'submitted_at' => now(),
                     'status' => $this->pendingStatusFor($level),
                     'review_state' => Document::REVIEW_STATE_NEW,
+                    'duplicate_warning' => $duplicates->documentWarning(),
                     'current_review_level' => $level,
                     'first_review_level' => $level,
                     'first_reviewer_id' => $reviewer->id,
@@ -227,6 +231,10 @@ class WorkflowService
                 foreach ($attachments as $attachment) {
                     $document->attachments()->create($attachment);
                 }
+
+                $this->recordSubmission(AuditLog::DOCUMENT_SUBMITTED, $submitter, $document, $duplicates, [
+                    'attachments' => count($attachments),
+                ]);
 
                 $this->notifications->notify(
                     $reviewer->id,
@@ -269,9 +277,15 @@ class WorkflowService
      *
      * @throws ValidationException When a replacement is needed but missing or not an option.
      */
-    public function resubmit(Document $document, User $submitter, array $attachments, string $changeNote, ?int $chosenReviewerId = null): void
-    {
-        $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $chosenReviewerId) {
+    public function resubmit(
+        Document $document,
+        User $submitter,
+        array $attachments,
+        string $changeNote,
+        ?int $chosenReviewerId = null,
+        DuplicateCheck $duplicates = new DuplicateCheck,
+    ): void {
+        $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $chosenReviewerId, $duplicates) {
             $level = $document->first_review_level;
             $reviewer = $this->resubmissionReviewerFor($document) ?? $this->replacementReviewer($document, $chosenReviewerId);
 
@@ -294,6 +308,14 @@ class WorkflowService
                 'first_reviewer_id' => $reviewer->id,
                 'assigned_reviewer_id' => $reviewer->id,
                 'assigned_at' => now(),
+                // The warning is about the submission under review: this one.
+                // Unchanged files keep whatever warning they had.
+                'duplicate_warning' => $duplicates->unchanged ? $document->duplicate_warning : $duplicates->documentWarning(),
+            ]);
+
+            $this->recordSubmission(AuditLog::DOCUMENT_RESUBMITTED, $submitter, $document, $duplicates, [
+                'revision_number' => $revisionNumber,
+                'attachments' => count($attachments),
             ]);
 
             $this->notifications->notify(
@@ -302,6 +324,27 @@ class WorkflowService
                 "{$submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.",
             );
         }));
+    }
+
+    /**
+     * Audit rows for a submission: the submission itself (noting any file
+     * the duplicate check had to skip), and a warning the submitter saw and
+     * submitted anyway.
+     *
+     * @param  array<string, mixed>  $details
+     */
+    private function recordSubmission(string $action, User $submitter, Document $document, DuplicateCheck $duplicates, array $details): void
+    {
+        if ($duplicates->unchecked !== []) {
+            $details['files_not_checked_for_duplicates'] = $duplicates->unchecked;
+        }
+        $this->audit->record($action, $submitter, $document, $details);
+
+        if ($duplicates->needsConfirmation()) {
+            $this->audit->record(AuditLog::DUPLICATE_WARNING_IGNORED, $submitter, $document, $duplicates->unchanged
+                ? ['warning' => 'nothing_changed']
+                : ['warning' => 'duplicate', 'duplicate_of' => $duplicates->duplicateOf->reference_number]);
+        }
     }
 
     /**

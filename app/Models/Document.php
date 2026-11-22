@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'submitted_at',
     'status',
     'review_state',
+    'duplicate_warning',
     'current_review_level',
     'first_review_level',
     'first_reviewer_id',

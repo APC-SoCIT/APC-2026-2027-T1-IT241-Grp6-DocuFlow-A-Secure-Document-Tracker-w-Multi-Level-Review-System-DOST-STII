@@ -1,5 +1,6 @@
-import DocumentSourceField, { onlyChosenSource } from '@/Components/DocumentSourceField';
+import DocumentSourceField from '@/Components/DocumentSourceField';
 import FieldError from '@/Components/FieldError';
+import SubmissionWarningDialog, { useConfirmableSubmit } from '@/Components/SubmissionWarningDialog';
 import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -77,17 +78,12 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
         files: [],
         first_reviewer_id: '',
     });
-    const { data, setData, post, processing, progress, errors, transform } = form;
+    const { data, setData, processing, progress, errors } = form;
+    const { submit, dialog } = useConfirmableSubmit(form, route('documents.store'));
     const now = useNow();
     const isOther = data.document_type === 'Other';
     // Nobody active at the first level: the document can't be sent anywhere.
     const noReviewer = firstReview.reviewers.length === 0;
-
-    function submit(event) {
-        event.preventDefault();
-        transform((values) => onlyChosenSource(values));
-        post(route('documents.store'), { forceFormData: true });
-    }
 
     return (
         <AuthenticatedLayout
@@ -204,6 +200,8 @@ export default function Create({ documentTypes, firstReview, googleAccountEmail,
                     </section>
                 </div>
             </form>
+
+            <SubmissionWarningDialog {...dialog} />
         </AuthenticatedLayout>
     );
 }

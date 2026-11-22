@@ -352,6 +352,8 @@ class DocumentController extends Controller
 
         return [
             'level' => $document->current_review_level,
+            // A duplicate warning the submitter saw and submitted anyway.
+            'duplicateWarning' => $document->duplicate_warning,
             // Every active L2, minus this reviewer and the submitter (Self-Review Restriction).
             'l2Reviewers' => $document->current_review_level === 1
                 ? User::active()->where('role', User::ROLE_L2)
