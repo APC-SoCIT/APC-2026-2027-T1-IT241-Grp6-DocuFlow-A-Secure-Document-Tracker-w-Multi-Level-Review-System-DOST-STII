@@ -266,7 +266,8 @@ class DemoSeeder extends Seeder
 
     /**
      * Mirror WorkflowService::resubmit: new revision with its own file, back
-     * to the same L1. The original submission keeps its file.
+     * to the first reviewer at the first review level. The original
+     * submission keeps its file.
      *
      * @param  array{0: string, 1: string, 2: string}  $file
      */
@@ -276,7 +277,9 @@ class DemoSeeder extends Seeder
         $path = 'documents/demo-'.Str::random(16).'.'.$extension;
         Storage::put($path, $contents);
 
-        $l1 = User::findOrFail($document->reviews()->where('review_level', 1)->latest('id')->value('reviewer_id'));
+        $workflow = app(WorkflowService::class);
+        $reviewer = $workflow->resubmissionReviewerFor($document);
+        $level = $document->first_review_level;
         $revisionNumber = $document->revisions()->count() + 1;
 
         $revision = $this->stamp($document->revisions()->create([
@@ -287,15 +290,15 @@ class DemoSeeder extends Seeder
         $this->attachFile($document, $revision, $path, $fileName, $contents, $at);
 
         $document->update([
-            'status' => Document::STATUS_PENDING_L1,
+            'status' => $workflow->pendingStatusFor($level),
             'review_state' => Document::REVIEW_STATE_NEW,
-            'current_review_level' => 1,
-            'assigned_reviewer_id' => $l1->id,
+            'current_review_level' => $level,
+            'assigned_reviewer_id' => $reviewer->id,
             'assigned_at' => $at,
         ]);
         $this->stamp($document, $document->created_at, $at);
 
-        $this->notify($l1, $document, "{$document->submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.", $at);
+        $this->notify($reviewer, $document, "{$document->submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.", $at);
     }
 
     /**

@@ -93,11 +93,46 @@ class WorkflowService
      */
     public function firstReviewerOptionsFor(User $submitter): Collection
     {
+        return $this->reviewerOptionsAt($this->firstLevelFor($submitter), $submitter);
+    }
+
+    /**
+     * The active reviewers at a level, never the submitter (Self-Review Restriction).
+     *
+     * @return Collection<int, User>
+     */
+    private function reviewerOptionsAt(int $level, User $submitter): Collection
+    {
         return User::active()
-            ->where('role', self::ROLE_BY_LEVEL[$this->firstLevelFor($submitter)])
+            ->where('role', self::ROLE_BY_LEVEL[$level])
             ->whereKeyNot($submitter->id)
             ->orderBy('name')
             ->get(['id', 'name', 'email']);
+    }
+
+    /**
+     * Who a resubmission goes back to: the document's first reviewer, at its
+     * first level, whichever level returned it. If that reviewer is disabled
+     * or no longer has that role, a Level 3 document goes to the active
+     * Division Chief (L3); at Level 1 or 2 the submitter must pick another
+     * reviewer (null here, see resubmissionOptionsFor).
+     */
+    public function resubmissionReviewerFor(Document $document): ?User
+    {
+        $options = $this->resubmissionOptionsFor($document);
+
+        return $options->firstWhere('id', $document->first_reviewer_id)
+            ?? ($document->first_review_level === 3 ? $options->first() : null);
+    }
+
+    /**
+     * Who the submitter can pick when the first reviewer is no longer available.
+     *
+     * @return Collection<int, User>
+     */
+    public function resubmissionOptionsFor(Document $document): Collection
+    {
+        return $this->reviewerOptionsAt($document->first_review_level, $document->submitter);
     }
 
     /**
@@ -136,17 +171,6 @@ class WorkflowService
         return User::active()->where('role', User::ROLE_L3)
             ->whereKeyNot([$reviewer->id, $document->submitted_by])
             ->first();
-    }
-
-    /**
-     * The L1 who reviewed it before (the latest Level 1 review).
-     */
-    public function previousL1ReviewerId(Document $document): ?int
-    {
-        return $document->reviews()
-            ->where('review_level', 1)
-            ->latest('id')
-            ->value('reviewer_id');
     }
 
     /**
@@ -234,14 +258,23 @@ class WorkflowService
 
     /**
      * Resubmission: same reference number, new revision (1, 2, 3...) with its
-     * own links or files, back to the same L1, reset to Level 1. The original
-     * submission, its attachments and the Date Submitted don't change.
+     * own links or files. It restarts at the document's first review level
+     * with its first reviewer, whichever level returned it (see
+     * resubmissionReviewerFor). When that reviewer is no longer available at
+     * Level 1 or 2, $chosenReviewerId is the replacement the submitter picked;
+     * it becomes the new first reviewer. The original submission, its
+     * attachments and the Date Submitted don't change.
      *
      * @param  list<array<string, mixed>>  $attachments  Rows from AttachmentService.
+     *
+     * @throws ValidationException When a replacement is needed but missing or not an option.
      */
-    public function resubmit(Document $document, User $submitter, array $attachments, string $changeNote, int $l1ReviewerId): void
+    public function resubmit(Document $document, User $submitter, array $attachments, string $changeNote, ?int $chosenReviewerId = null): void
     {
-        $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $l1ReviewerId) {
+        $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($document, $submitter, $attachments, $changeNote, $chosenReviewerId) {
+            $level = $document->first_review_level;
+            $reviewer = $this->resubmissionReviewerFor($document) ?? $this->replacementReviewer($document, $chosenReviewerId);
+
             $revisionNumber = $document->revisions()->count() + 1;
             $revision = $document->revisions()->create([
                 'revision_number' => $revisionNumber,
@@ -254,19 +287,37 @@ class WorkflowService
             }
 
             $document->update([
-                'status' => Document::STATUS_PENDING_L1,
+                'status' => $this->pendingStatusFor($level),
                 'review_state' => Document::REVIEW_STATE_NEW,
-                'current_review_level' => 1,
-                'assigned_reviewer_id' => $l1ReviewerId,
+                'current_review_level' => $level,
+                // Unchanged, unless a replacement was picked or a new Division Chief took over.
+                'first_reviewer_id' => $reviewer->id,
+                'assigned_reviewer_id' => $reviewer->id,
                 'assigned_at' => now(),
             ]);
 
             $this->notifications->notify(
-                $l1ReviewerId,
+                $reviewer->id,
                 $document,
                 "{$submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.",
             );
         }));
+    }
+
+    /**
+     * The reviewer the submitter picked instead of an unavailable first reviewer.
+     *
+     * @throws ValidationException
+     */
+    private function replacementReviewer(Document $document, ?int $chosenId): User
+    {
+        $options = $this->resubmissionOptionsFor($document);
+        if ($options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => self::NO_AVAILABLE_REVIEWER]);
+        }
+
+        return $options->firstWhere('id', $chosenId)
+            ?? throw ValidationException::withMessages(['first_reviewer_id' => 'Select a valid reviewer.']);
     }
 
     /**

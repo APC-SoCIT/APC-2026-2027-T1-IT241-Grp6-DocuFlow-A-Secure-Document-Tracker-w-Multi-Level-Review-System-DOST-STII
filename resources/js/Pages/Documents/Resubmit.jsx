@@ -1,6 +1,7 @@
 import DocumentSourceField, { onlyChosenSource } from '@/Components/DocumentSourceField';
 import FieldError from '@/Components/FieldError';
 import ReturnNotice from '@/Components/ReturnNotice';
+import ReviewerSelect, { ReviewerNote } from '@/Components/ReviewerSelect';
 import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Label } from '@/Components/ui/label';
@@ -11,7 +12,39 @@ import { Head, useForm } from '@inertiajs/react';
 
 const FORM_ID = 'resubmit-document-form';
 
-export default function Resubmit({ document, lastReturn, googleAccountEmail, attachmentLimits }) {
+/**
+ * Who the resubmission goes to: back to the first reviewer, or, when they are
+ * no longer available, a reviewer the submitter picks at the same level.
+ */
+function ResubmitToField({ form, resubmitTo }) {
+    const { label, reviewer, previousReviewer, reviewers, noneAvailable } = resubmitTo;
+
+    if (reviewer) {
+        return (
+            <ReviewerNote>
+                This will go back to:{' '}
+                <strong>
+                    {reviewer.name} ({reviewer.email})
+                </strong>
+            </ReviewerNote>
+        );
+    }
+
+    if (reviewers.length === 0) {
+        return <ReviewerNote alert>{noneAvailable}</ReviewerNote>;
+    }
+
+    return (
+        <div className="grid gap-3">
+            <ReviewerNote>
+                {previousReviewer ?? 'The first reviewer'} is no longer available. Select another {label}.
+            </ReviewerNote>
+            <ReviewerSelect form={form} label={label} reviewers={reviewers} />
+        </div>
+    );
+}
+
+export default function Resubmit({ document, lastReturn, resubmitTo, googleAccountEmail, attachmentLimits }) {
     const form = useForm({
         // Edited Google Docs keep their links, so the last links are filled
         // in again; uploaded files need a new upload.
@@ -19,10 +52,12 @@ export default function Resubmit({ document, lastReturn, googleAccountEmail, att
         links: document.links.length ? document.links : [''],
         files: [],
         change_note: '',
+        first_reviewer_id: '',
     });
     const { data, setData, post, processing, progress, errors, transform } = form;
     const name = document.reference_number;
     const backTo = route('documents.show', document.id);
+    const noReviewer = !resubmitTo.reviewer && resubmitTo.reviewers.length === 0;
 
     function submit(event) {
         event.preventDefault();
@@ -40,7 +75,13 @@ export default function Resubmit({ document, lastReturn, googleAccountEmail, att
                     <Button variant="outline" onClick={() => goBack(backTo)}>
                         Cancel
                     </Button>
-                    <SubmitButton form={FORM_ID} processing={processing} progress={progress} busyLabel="Resubmitting…">
+                    <SubmitButton
+                        form={FORM_ID}
+                        processing={processing}
+                        progress={progress}
+                        busyLabel="Resubmitting…"
+                        disabled={noReviewer}
+                    >
                         Resubmit
                     </SubmitButton>
                 </>
@@ -66,6 +107,12 @@ export default function Resubmit({ document, lastReturn, googleAccountEmail, att
                             required
                         />
                         <FieldError message={errors.change_note} />
+                    </div>
+
+                    <div className="grid gap-2">
+                        <h2 className="text-sm font-semibold">Reviewer</h2>
+                        <ResubmitToField form={form} resubmitTo={resubmitTo} />
+                        {resubmitTo.reviewer && <FieldError message={errors.first_reviewer_id} />}
                     </div>
                 </section>
 

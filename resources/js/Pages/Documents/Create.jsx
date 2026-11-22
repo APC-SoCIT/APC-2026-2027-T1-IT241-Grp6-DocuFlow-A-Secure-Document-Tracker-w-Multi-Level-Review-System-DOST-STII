@@ -4,8 +4,9 @@ import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import { ReviewerOption, dropdownProps, optionClassName } from '@/Components/SelectOptions';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/Components/ui/select';
+import ReviewerSelect, { ReviewerNote } from '@/Components/ReviewerSelect';
+import { dropdownProps, optionClassName } from '@/Components/SelectOptions';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
 import { Textarea } from '@/Components/ui/textarea';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime } from '@/lib/format';
@@ -36,17 +37,13 @@ function Optional() {
  * goes to the Division Chief (L3), shown read-only.
  */
 function FirstReviewerField({ form, firstReview }) {
-    const { data, setData, errors } = form;
     const { level, label, reviewers, noneAvailable } = firstReview;
-    const error = errors.first_reviewer_id;
 
     if (reviewers.length === 0) {
         return (
             <div className="grid gap-2">
                 <Label>{label}</Label>
-                <p role="alert" className="rounded-lg bg-status-returned-bg px-3.5 py-3 text-[13px] text-status-returned">
-                    {noneAvailable}
-                </p>
+                <ReviewerNote alert>{noneAvailable}</ReviewerNote>
             </div>
         );
     }
@@ -56,38 +53,18 @@ function FirstReviewerField({ form, firstReview }) {
         return (
             <div className="grid gap-2">
                 <Label>{label}</Label>
-                <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-[13px] leading-relaxed">
+                <ReviewerNote>
                     This document will go to the Division Chief (L3):{' '}
                     <strong>
                         {chief.name} ({chief.email})
                     </strong>
-                </p>
-                <FieldError message={error} />
+                </ReviewerNote>
+                <FieldError message={form.errors.first_reviewer_id} />
             </div>
         );
     }
 
-    return (
-        <div className="grid gap-2">
-            <Label htmlFor="first_reviewer_id">{label}</Label>
-            <Select value={data.first_reviewer_id} onValueChange={(value) => setData('first_reviewer_id', value)}>
-                <SelectTrigger id="first_reviewer_id" className="w-full" aria-invalid={!!error}>
-                    <SelectValue placeholder="Select a reviewer" />
-                </SelectTrigger>
-                <SelectContent {...dropdownProps}>
-                    <SelectGroup>
-                        <SelectLabel>{label}</SelectLabel>
-                        {reviewers.map((reviewer) => (
-                            <SelectItem key={reviewer.id} value={String(reviewer.id)} className={optionClassName}>
-                                <ReviewerOption name={reviewer.name} email={reviewer.email} />
-                            </SelectItem>
-                        ))}
-                    </SelectGroup>
-                </SelectContent>
-            </Select>
-            <FieldError message={error} />
-        </div>
-    );
+    return <ReviewerSelect form={form} label={label} reviewers={reviewers} />;
 }
 
 export default function Create({ documentTypes, firstReview, googleAccountEmail, attachmentLimits }) {

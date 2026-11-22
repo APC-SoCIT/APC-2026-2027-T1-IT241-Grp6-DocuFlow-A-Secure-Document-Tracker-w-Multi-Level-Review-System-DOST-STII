@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Attachment;
 use App\Models\Document;
+use App\Models\User;
 use App\Services\AttachmentService;
 use App\Services\WorkflowService;
 use Closure;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -77,8 +79,6 @@ class SubmissionController extends Controller
         if ($options->isEmpty()) {
             throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
         }
-        $label = self::REVIEWER_LABELS[$level];
-
         $validated = $request->validate([
             'description' => ['nullable', 'string', 'max:2000'],
             'document_type' => ['required', Rule::in(Document::TYPES)],
@@ -86,19 +86,11 @@ class SubmissionController extends Controller
             'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
             ...$this->attachmentRules($request),
             // Level 3 has no choice: the service assigns the Division Chief.
-            'first_reviewer_id' => $level === 3 ? ['exclude'] : [
-                'bail',
-                'required',
-                // Self-Review Restriction.
-                Rule::notIn([$submitter->id]),
-                Rule::in($options->modelKeys()),
-            ],
+            'first_reviewer_id' => $level === 3 ? ['exclude'] : $this->reviewerRules($submitter, $options),
         ], [
             ...$this->attachmentMessages(),
+            ...$this->reviewerMessages($level),
             'document_type_other.required' => 'Type what kind of document this is.',
-            'first_reviewer_id.required' => "Select the {$label}.",
-            'first_reviewer_id.in' => "Select a valid {$label}.",
-            'first_reviewer_id.not_in' => 'Self-Review Restriction: you cannot select yourself as reviewer.',
         ], $this->attachmentAttributes($request));
 
         $document = $this->workflow->submit(
@@ -123,6 +115,8 @@ class SubmissionController extends Controller
     {
         $this->authorizeResubmission($request, $document);
         $latest = $document->latestAttachments();
+        $level = $document->first_review_level;
+        $goesBackTo = $this->workflow->resubmissionReviewerFor($document);
 
         return Inertia::render('Documents/Resubmit', [
             ...$this->attachmentProps(),
@@ -134,6 +128,15 @@ class SubmissionController extends Controller
                 'source_type' => $latest->first()?->kind ?? Attachment::KIND_LINK,
                 'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
             ],
+            // Back to the first reviewer, or a picker when they are no longer available.
+            'resubmitTo' => [
+                'level' => $level,
+                'label' => self::REVIEWER_LABELS[$level],
+                'reviewer' => $goesBackTo?->only(['id', 'name', 'email']),
+                'previousReviewer' => $document->firstReviewer?->name,
+                'reviewers' => $goesBackTo ? [] : $this->workflow->resubmissionOptionsFor($document),
+                'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
+            ],
             // Shown above the form so the changes can be made against them.
             'lastReturn' => $document->latestReturnSummary(),
         ]);
@@ -141,32 +144,37 @@ class SubmissionController extends Controller
 
     /**
      * Resubmit a returned document: same reference number, new revision,
-     * back to the same L1 as before, reset to Level 1.
+     * back to its first review level and first reviewer. If that reviewer is
+     * no longer available, the submitter picks another one at that level.
      */
     public function resubmit(Request $request, Document $document): RedirectResponse
     {
         $this->authorizeResubmission($request, $document);
 
+        $submitter = $request->user();
+        $needsReplacement = $this->workflow->resubmissionReviewerFor($document) === null;
+        $options = $this->workflow->resubmissionOptionsFor($document);
+        if ($needsReplacement && $options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
+        }
+
         $validated = $request->validate([
             ...$this->attachmentRules($request),
             'change_note' => ['required', 'string', 'max:2000'],
+            'first_reviewer_id' => $needsReplacement ? $this->reviewerRules($submitter, $options) : ['exclude'],
         ], [
             ...$this->attachmentMessages(),
+            ...$this->reviewerMessages($document->first_review_level),
             'change_note.required' => 'Describe what you changed in this revision.',
         ], $this->attachmentAttributes($request));
-
-        $l1ReviewerId = $this->workflow->previousL1ReviewerId($document);
-        if ($l1ReviewerId === null) {
-            $this->deny("{$document->reference_number} can't be resubmitted: it has no previous L1 reviewer to go back to.");
-        }
 
         // Earlier attachments stay: the original and each revision keep their own.
         $this->workflow->resubmit(
             $document,
-            $request->user(),
+            $submitter,
             $this->attachmentRowsFrom($validated),
             $validated['change_note'],
-            $l1ReviewerId,
+            isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
         );
 
         return redirect()->route('documents.show', $document)->with(
@@ -184,6 +192,32 @@ class SubmissionController extends Controller
         if ($document->status !== Document::STATUS_RETURNED) {
             $this->deny("{$document->reference_number} can only be resubmitted after it is returned. Its status is {$document->statusLabel()}.");
         }
+    }
+
+    /**
+     * The chosen reviewer must be one of the options, and never the
+     * submitter (Self-Review Restriction).
+     *
+     * @param  Collection<int, User>  $options
+     * @return list<mixed>
+     */
+    private function reviewerRules(User $submitter, Collection $options): array
+    {
+        return ['bail', 'required', Rule::notIn([$submitter->id]), Rule::in($options->modelKeys())];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function reviewerMessages(int $level): array
+    {
+        $label = self::REVIEWER_LABELS[$level];
+
+        return [
+            'first_reviewer_id.required' => "Select the {$label}.",
+            'first_reviewer_id.in' => "Select a valid {$label}.",
+            'first_reviewer_id.not_in' => 'Self-Review Restriction: you cannot select yourself as reviewer.',
+        ];
     }
 
     /**
