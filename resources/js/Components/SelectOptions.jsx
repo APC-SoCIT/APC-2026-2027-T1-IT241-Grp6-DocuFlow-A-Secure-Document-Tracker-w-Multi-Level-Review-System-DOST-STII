@@ -19,13 +19,14 @@ function initials(name) {
         .join('');
 }
 
-export function ReviewerOption({ name }) {
+export function ReviewerOption({ name, email }) {
     return (
-        <span className="flex items-center gap-2.5">
+        <span className="flex min-w-0 items-center gap-2.5">
             <Avatar className="size-5 rounded-full">
                 <AvatarFallback className="bg-muted text-[9px] font-semibold">{initials(name)}</AvatarFallback>
             </Avatar>
-            {name}
+            <span className="truncate">{name}</span>
+            {email && <span className="truncate text-muted-foreground">{email}</span>}
         </span>
     );
 }

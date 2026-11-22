@@ -46,7 +46,7 @@ class AttachmentTest extends TestCase
     {
         return $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Report',
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
             ...$data,
         ]);
     }

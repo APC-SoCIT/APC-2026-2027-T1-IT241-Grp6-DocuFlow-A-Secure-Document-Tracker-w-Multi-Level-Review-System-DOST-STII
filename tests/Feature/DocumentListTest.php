@@ -23,6 +23,8 @@ class DocumentListTest extends TestCase
 
     private User $l2;
 
+    private User $l2b;
+
     private User $l3;
 
     protected function setUp(): void
@@ -35,6 +37,7 @@ class DocumentListTest extends TestCase
         $this->l1 = User::where('email', 'l1@docuflow.test')->firstOrFail();
         $this->l1b = User::where('email', 'l1b@docuflow.test')->firstOrFail();
         $this->l2 = User::where('email', 'l2@docuflow.test')->firstOrFail();
+        $this->l2b = User::where('email', 'l2b@docuflow.test')->firstOrFail();
         $this->l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();
     }
 
@@ -72,7 +75,7 @@ class DocumentListTest extends TestCase
         $toCarlo = $this->submit($this->source, $this->l1b);            // Carlo only
         $forwarded = $this->submit($this->source, $this->l1);        // Sofia -> Nairb -> RomeoJr
         $someoneElses = $this->submit($otherSource, $this->l1b);       // another Document Source
-        $bySofia = $this->submit($this->l1, $this->l1b);            // an L1 as submitter
+        $bySofia = $this->submit($this->l1, $this->l2b);            // an L1 as submitter, to an L2
 
         $this->act($this->l1, $forwarded, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id]);
         $this->act($this->l2, $forwarded, ['action' => 'endorse']);
@@ -89,7 +92,7 @@ class DocumentListTest extends TestCase
             $this->listFor($this->l1),
         );
         $this->assertEqualsCanonicalizing(
-            [$toCarlo->reference_number, $someoneElses->reference_number, $bySofia->reference_number],
+            [$toCarlo->reference_number, $someoneElses->reference_number],
             $this->listFor($this->l1b),
         );
 

@@ -30,7 +30,67 @@ function Optional() {
     return <span className="text-xs font-normal text-muted-foreground">Optional</span>;
 }
 
-export default function Create({ documentTypes, l1Reviewers, googleAccountEmail, attachmentLimits }) {
+/**
+ * Who the document goes to first. A Document Source picks an Immediate
+ * Supervisor (L1), an L1 picks a Section Head (L2). A Section Head's document
+ * goes to the Division Chief (L3), shown read-only.
+ */
+function FirstReviewerField({ form, firstReview }) {
+    const { data, setData, errors } = form;
+    const { level, label, reviewers, noneAvailable } = firstReview;
+    const error = errors.first_reviewer_id;
+
+    if (reviewers.length === 0) {
+        return (
+            <div className="grid gap-2">
+                <Label>{label}</Label>
+                <p role="alert" className="rounded-lg bg-status-returned-bg px-3.5 py-3 text-[13px] text-status-returned">
+                    {noneAvailable}
+                </p>
+            </div>
+        );
+    }
+
+    if (level === 3) {
+        const chief = reviewers[0];
+        return (
+            <div className="grid gap-2">
+                <Label>{label}</Label>
+                <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-[13px] leading-relaxed">
+                    This document will go to the Division Chief (L3):{' '}
+                    <strong>
+                        {chief.name} ({chief.email})
+                    </strong>
+                </p>
+                <FieldError message={error} />
+            </div>
+        );
+    }
+
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor="first_reviewer_id">{label}</Label>
+            <Select value={data.first_reviewer_id} onValueChange={(value) => setData('first_reviewer_id', value)}>
+                <SelectTrigger id="first_reviewer_id" className="w-full" aria-invalid={!!error}>
+                    <SelectValue placeholder="Select a reviewer" />
+                </SelectTrigger>
+                <SelectContent {...dropdownProps}>
+                    <SelectGroup>
+                        <SelectLabel>{label}</SelectLabel>
+                        {reviewers.map((reviewer) => (
+                            <SelectItem key={reviewer.id} value={String(reviewer.id)} className={optionClassName}>
+                                <ReviewerOption name={reviewer.name} email={reviewer.email} />
+                            </SelectItem>
+                        ))}
+                    </SelectGroup>
+                </SelectContent>
+            </Select>
+            <FieldError message={error} />
+        </div>
+    );
+}
+
+export default function Create({ documentTypes, firstReview, googleAccountEmail, attachmentLimits }) {
     const form = useForm({
         document_type: '',
         document_type_other: '',
@@ -38,11 +98,13 @@ export default function Create({ documentTypes, l1Reviewers, googleAccountEmail,
         source_type: 'link', // 'link' or 'file'
         links: [''],
         files: [],
-        l1_reviewer_id: '',
+        first_reviewer_id: '',
     });
     const { data, setData, post, processing, progress, errors, transform } = form;
     const now = useNow();
     const isOther = data.document_type === 'Other';
+    // Nobody active at the first level: the document can't be sent anywhere.
+    const noReviewer = firstReview.reviewers.length === 0;
 
     function submit(event) {
         event.preventDefault();
@@ -60,7 +122,13 @@ export default function Create({ documentTypes, l1Reviewers, googleAccountEmail,
                     <Button variant="outline" onClick={() => goBack(route('documents.index'))}>
                         Cancel
                     </Button>
-                    <SubmitButton form={FORM_ID} processing={processing} progress={progress} busyLabel="Submitting…">
+                    <SubmitButton
+                        form={FORM_ID}
+                        processing={processing}
+                        progress={progress}
+                        busyLabel="Submitting…"
+                        disabled={noReviewer}
+                    >
                         Submit
                     </SubmitButton>
                 </>
@@ -155,25 +223,7 @@ export default function Create({ documentTypes, l1Reviewers, googleAccountEmail,
                 <div className="grid content-start gap-10">
                     <section className="grid content-start gap-5">
                         <h2 className="text-sm font-semibold">Reviewer</h2>
-                        <div className="grid gap-2">
-                            <Label htmlFor="l1_reviewer_id">Immediate Supervisor (L1)</Label>
-                            <Select value={data.l1_reviewer_id} onValueChange={(value) => setData('l1_reviewer_id', value)}>
-                                <SelectTrigger id="l1_reviewer_id" className="w-full" aria-invalid={!!errors.l1_reviewer_id}>
-                                    <SelectValue placeholder="Select a reviewer" />
-                                </SelectTrigger>
-                                <SelectContent {...dropdownProps}>
-                                    <SelectGroup>
-                                        <SelectLabel>Immediate Supervisors (L1)</SelectLabel>
-                                        {l1Reviewers.map((reviewer) => (
-                                            <SelectItem key={reviewer.id} value={String(reviewer.id)} className={optionClassName}>
-                                                <ReviewerOption name={reviewer.name} />
-                                            </SelectItem>
-                                        ))}
-                                    </SelectGroup>
-                                </SelectContent>
-                            </Select>
-                            <FieldError message={errors.l1_reviewer_id} />
-                        </div>
+                        <FirstReviewerField form={form} firstReview={firstReview} />
                     </section>
                 </div>
             </form>

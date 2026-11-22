@@ -84,8 +84,8 @@ class DocumentFilterTest extends TestCase
     public function test_header_search_returns_quick_results_within_access(): void
     {
         $mine = $this->submit('Memo');
-        // Submitted by Sofia to Carlo: the Document Source can't see it.
-        $this->submit('Memo', $this->l1, $this->l1b);
+        // Submitted by Sofia (an L1) to Nairb (an L2): the Document Source can't see it.
+        $this->submit('Memo', $this->l1, $this->l2);
 
         $this->actingAs($this->source)->getJson(route('documents.search', ['search' => 'memo']))
             ->assertOk()
@@ -130,7 +130,7 @@ class DocumentFilterTest extends TestCase
 
     public function test_role_filter_for_l1_and_l2(): void
     {
-        $bySofia = $this->submit('Memo', $this->l1, $this->l1b);   // Sofia submitted it
+        $bySofia = $this->submit('Memo', $this->l1, $this->l2);    // Sofia submitted it
         $toSofia = $this->submit('Report');                             // assigned to Sofia
 
         $this->assertSame([$bySofia->reference_number], $this->refs($this->l1, ['role' => 'submitted']));

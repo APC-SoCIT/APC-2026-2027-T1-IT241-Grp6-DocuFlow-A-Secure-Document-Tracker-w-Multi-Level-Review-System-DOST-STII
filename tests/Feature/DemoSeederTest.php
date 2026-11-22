@@ -27,8 +27,8 @@ class DemoSeederTest extends TestCase
 
         $this->assertSame([
             'approved_complete' => 2,
-            'pending_l1_review' => 4,
-            'pending_l2_review' => 2,
+            'pending_l1_review' => 3,
+            'pending_l2_review' => 3,
             'pending_l3_review' => 2,
             'returned_to_source' => 2,
         ], Document::query()->orderBy('status')->get()->countBy('status')->all());

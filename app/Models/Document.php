@@ -22,6 +22,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'status',
     'review_state',
     'current_review_level',
+    'first_review_level',
+    'first_reviewer_id',
     'submitted_by',
     'assigned_reviewer_id',
     'assigned_at',
@@ -75,6 +77,7 @@ class Document extends Model
     {
         return [
             'current_review_level' => 'integer',
+            'first_review_level' => 'integer',
             'submitted_at' => 'datetime',
             'assigned_at' => 'datetime',
         ];
@@ -159,6 +162,14 @@ class Document extends Model
     public function assignedReviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_reviewer_id');
+    }
+
+    /**
+     * Who the document went to first, at its first review level.
+     */
+    public function firstReviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'first_reviewer_id');
     }
 
     /**

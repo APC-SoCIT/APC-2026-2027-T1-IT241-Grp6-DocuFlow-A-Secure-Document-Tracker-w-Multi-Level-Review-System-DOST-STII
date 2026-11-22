@@ -95,14 +95,12 @@ class DemoSeeder extends Seeder
             '2. Conducted two training sessions on research databases.',
         ]));
 
-        // 5. Submitted by an L2 (Nairb): forwarded by Sofia to the other L2,
-        //    endorsed, now with the Division Chief.
-        $doc = $this->submit('Project Proposal', ['description' => 'One booking calendar for all laboratory rooms.'], $this->l1, $this->daysAgo(9), $this->pdf('Project Proposal: Shared Lab Booking System', [
+        // 5. Submitted by an L2 (Nairb): skips Levels 1 and 2, straight to the
+        //    Division Chief at Level 3.
+        $this->submit('Project Proposal', ['description' => 'One booking calendar for all laboratory rooms.'], $this->l3, $this->daysAgo(3), $this->pdf('Project Proposal: Shared Lab Booking System', [
             'Objective: one booking calendar for all laboratory rooms.',
             'Budget: PHP 350,000',
         ]), $this->l2);
-        $this->review($doc, $this->l1, 'forward', $this->daysAgo(8), 'Clear scope and budget.', $this->l2b);
-        $this->review($doc, $this->l2b, 'endorse', $this->daysAgo(4), 'Recommend approval.');
 
         // --- Mostly the second L1 (Carlo) and second L2 (Beejay) ---------------
 
@@ -158,8 +156,8 @@ class DemoSeeder extends Seeder
             'Please coordinate document requests through the division secretaries.',
         ]));
 
-        // 12. Submitted by an L1 (Sofia) to the other L1; opened (Ongoing).
-        $doc = $this->submit('Memo', [], $this->l1b, $this->daysAgo(2), $this->docx('Memorandum: Section A Leave Schedule', [
+        // 12. Submitted by an L1 (Sofia): skips Level 1, with Beejay at Level 2; opened (Ongoing).
+        $doc = $this->submit('Memo', [], $this->l2b, $this->daysAgo(2), $this->docx('Memorandum: Section A Leave Schedule', [
             'Planned leave for Section A staff, November to December 2026.',
         ]), $this->l1);
         $this->opened($doc);
@@ -177,35 +175,41 @@ class DemoSeeder extends Seeder
     }
 
     /**
-     * @param  array{0: string, 1: string, 2: string}  $file  [contents, extension, original name]
-     */
-    /**
      * @param  array{description?: string, other?: string}  $details
+     * @param  array{0: string, 1: string, 2: string}  $file  [contents, extension, original name]
+     *
+     * Mirror WorkflowService::submit: the document starts at the level above
+     * its submitter's (a Document Source's at Level 1, an L1's at Level 2,
+     * an L2's at Level 3) with the given first reviewer.
      */
-    private function submit(string $type, array $details, User $l1, Carbon $at, array $file, ?User $submitter = null): Document
+    private function submit(string $type, array $details, User $firstReviewer, Carbon $at, array $file, ?User $submitter = null): Document
     {
         $submitter ??= $this->source;
+        $workflow = app(WorkflowService::class);
+        $level = $workflow->firstLevelFor($submitter);
         [$contents, $extension, $fileName] = $file;
         $path = 'documents/demo-'.Str::random(16).'.'.$extension;
         Storage::put($path, $contents);
 
         $document = Document::create([
-            'reference_number' => app(WorkflowService::class)->nextReferenceNumber($type),
+            'reference_number' => $workflow->nextReferenceNumber($type),
             'description' => $details['description'] ?? null,
             'document_type' => $type,
             'document_type_other' => $details['other'] ?? null,
             'submitted_at' => $at,
-            'status' => Document::STATUS_PENDING_L1,
+            'status' => $workflow->pendingStatusFor($level),
             'review_state' => Document::REVIEW_STATE_NEW,
-            'current_review_level' => 1,
+            'current_review_level' => $level,
+            'first_review_level' => $level,
+            'first_reviewer_id' => $firstReviewer->id,
             'submitted_by' => $submitter->id,
-            'assigned_reviewer_id' => $l1->id,
+            'assigned_reviewer_id' => $firstReviewer->id,
             'assigned_at' => $at,
         ]);
         $this->stamp($document, $at);
         $this->attachFile($document, null, $path, $fileName, $contents, $at);
 
-        $this->notify($l1, $document, "{$submitter->name} submitted {$document->reference_number} for your review.", $at);
+        $this->notify($firstReviewer, $document, "{$submitter->name} submitted {$document->reference_number} for your review.", $at);
 
         return $document;
     }

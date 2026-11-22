@@ -47,7 +47,7 @@ class DocumentWorkflowTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc123/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
             ...$overrides,
         ])->assertSessionHasNoErrors();
 
@@ -300,8 +300,8 @@ class DocumentWorkflowTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc/edit'],
-            'l1_reviewer_id' => $this->source->id,
-        ])->assertSessionHasErrors(['l1_reviewer_id' => 'Self-Review Restriction: you cannot select yourself as reviewer.']);
+            'first_reviewer_id' => $this->source->id,
+        ])->assertSessionHasErrors(['first_reviewer_id' => 'Self-Review Restriction: you cannot select yourself as reviewer.']);
 
         // A reviewer can't review a document they submitted.
         $document = $this->submit();
@@ -314,34 +314,25 @@ class DocumentWorkflowTest extends TestCase
 
     public function test_l1_and_l2_can_submit_but_the_l3_cannot(): void
     {
-        $otherL2 = User::where('email', 'l2b@docuflow.test')->firstOrFail();
-        $store = fn (User $submitter, User $l1) => $this->actingAs($submitter)->post(route('documents.store'), [
+        $store = fn (User $submitter, ?User $reviewer) => $this->actingAs($submitter)->post(route('documents.store'), [
             'document_type' => 'Report',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/l1l2/edit'],
-            'l1_reviewer_id' => $l1->id,
+            'first_reviewer_id' => $reviewer?->id,
         ]);
 
-        // An L1 submits to the other L1, never to themself.
+        // An L1 submits to a Section Head (L2), never to themself or another L1.
         $this->actingAs($this->l1)->get(route('documents.create'))->assertOk();
-        $store($this->l1, $this->l1)->assertSessionHasErrors('l1_reviewer_id');
-        $store($this->l1, $this->l1b)->assertSessionHasNoErrors();
+        $store($this->l1, $this->l1)->assertSessionHasErrors('first_reviewer_id');
+        $store($this->l1, $this->l1b)->assertSessionHasErrors('first_reviewer_id');
+        $store($this->l1, $this->l2)->assertSessionHasNoErrors();
         $bySofia = Document::latest('id')->firstOrFail();
         $this->assertSame($this->l1->id, $bySofia->submitted_by);
-        $this->assertSame($this->l1b->id, $bySofia->assigned_reviewer_id);
+        $this->assertSame($this->l2->id, $bySofia->assigned_reviewer_id);
 
-        // An L2's own document can't be forwarded to them, only to the other L2.
-        $store($this->l2, $this->l1)->assertSessionHasNoErrors();
-        $byCarlo = Document::latest('id')->firstOrFail();
-        $this->actingAs($this->l1)->get(route('documents.show', $byCarlo))
-            ->assertInertia(fn ($page) => $page
-                ->has('review.l2Reviewers', 1)
-                ->where('review.l2Reviewers.0.id', $otherL2->id));
-        $this->act($this->l1, $byCarlo, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id])
-            ->assertSessionHasErrors('l2_reviewer_id');
-        $this->act($this->l1, $byCarlo, ['action' => 'forward', 'l2_reviewer_id' => $otherL2->id])
-            ->assertSessionHasNoErrors();
-        $this->assertSame($otherL2->id, $byCarlo->fresh()->assigned_reviewer_id);
+        // An L2's document goes to the Division Chief (L3).
+        $store($this->l2, null)->assertSessionHasNoErrors();
+        $this->assertSame($this->l3->id, Document::latest('id')->firstOrFail()->assigned_reviewer_id);
 
         // The L3 can't submit.
         $this->actingAs($this->l3)->get(route('documents.create'))
@@ -389,7 +380,7 @@ class DocumentWorkflowTest extends TestCase
     {
         $post = fn (array $data) => $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Report',
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
             ...$data,
         ]);
 
@@ -415,7 +406,7 @@ class DocumentWorkflowTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/x/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
             ...$data,
         ]);
 

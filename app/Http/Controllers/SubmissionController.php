@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Attachment;
 use App\Models\Document;
-use App\Models\User;
 use App\Services\AttachmentService;
 use App\Services\WorkflowService;
 use Closure;
@@ -12,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -23,6 +23,12 @@ class SubmissionController extends Controller
     private const CANNOT_SUBMIT = 'Only a Document Source, Immediate Supervisor (L1) or Section Head (L2) can submit documents.';
 
     private const NOT_BOTH = 'Attach Google Workspace links or files, not both.';
+
+    private const REVIEWER_LABELS = [
+        1 => 'Immediate Supervisor (L1)',
+        2 => 'Section Head (L2)',
+        3 => 'Division Chief (L3)',
+    ];
 
     public function __construct(
         private WorkflowService $workflow,
@@ -38,19 +44,26 @@ class SubmissionController extends Controller
             $this->deny(self::CANNOT_SUBMIT);
         }
 
+        $submitter = $request->user();
+        $level = $this->workflow->firstLevelFor($submitter);
+
         return Inertia::render('Documents/Create', [
             ...$this->attachmentProps(),
             'documentTypes' => Document::TYPES,
-            // Every active L1, minus the submitter (Self-Review Restriction).
-            'l1Reviewers' => User::active()->where('role', User::ROLE_L1)
-                ->whereKeyNot($request->user()->id)
-                ->orderBy('name')
-                ->get(['id', 'name']),
+            // Who the document goes to first. At Level 3 (a Section Head's
+            // document) it is the Division Chief, shown but not chosen.
+            'firstReview' => [
+                'level' => $level,
+                'label' => self::REVIEWER_LABELS[$level],
+                'reviewers' => $this->workflow->firstReviewerOptionsFor($submitter),
+                'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
+            ],
         ]);
     }
 
     /**
-     * Submit a new document and assign it to the chosen L1.
+     * Submit a new document and assign it to the first reviewer at the
+     * submitter's first level.
      */
     public function store(Request $request): RedirectResponse
     {
@@ -59,25 +72,33 @@ class SubmissionController extends Controller
             $this->deny(self::CANNOT_SUBMIT);
         }
 
+        $level = $this->workflow->firstLevelFor($submitter);
+        $options = $this->workflow->firstReviewerOptionsFor($submitter);
+        if ($options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => WorkflowService::NO_AVAILABLE_REVIEWER]);
+        }
+        $label = self::REVIEWER_LABELS[$level];
+
         $validated = $request->validate([
             'description' => ['nullable', 'string', 'max:2000'],
             'document_type' => ['required', Rule::in(Document::TYPES)],
             // "Other" needs the submitter to say what kind of document it is.
             'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
             ...$this->attachmentRules($request),
-            'l1_reviewer_id' => [
+            // Level 3 has no choice: the service assigns the Division Chief.
+            'first_reviewer_id' => $level === 3 ? ['exclude'] : [
                 'bail',
                 'required',
                 // Self-Review Restriction.
                 Rule::notIn([$submitter->id]),
-                Rule::exists('users', 'id')->where('role', User::ROLE_L1)->where('is_active', true),
+                Rule::in($options->modelKeys()),
             ],
         ], [
             ...$this->attachmentMessages(),
             'document_type_other.required' => 'Type what kind of document this is.',
-            'l1_reviewer_id.required' => 'Select an Immediate Supervisor (L1).',
-            'l1_reviewer_id.exists' => 'Select a valid Immediate Supervisor (L1).',
-            'l1_reviewer_id.not_in' => 'Self-Review Restriction: you cannot select yourself as reviewer.',
+            'first_reviewer_id.required' => "Select the {$label}.",
+            'first_reviewer_id.in' => "Select a valid {$label}.",
+            'first_reviewer_id.not_in' => 'Self-Review Restriction: you cannot select yourself as reviewer.',
         ], $this->attachmentAttributes($request));
 
         $document = $this->workflow->submit(
@@ -86,7 +107,7 @@ class SubmissionController extends Controller
             $validated['document_type_other'] ?? null,
             $validated['description'] ?? null,
             $this->attachmentRowsFrom($validated),
-            (int) $validated['l1_reviewer_id'],
+            isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
         );
 
         return redirect()->route('documents.show', $document)->with(

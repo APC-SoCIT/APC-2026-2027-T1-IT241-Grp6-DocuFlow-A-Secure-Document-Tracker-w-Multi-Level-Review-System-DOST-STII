@@ -47,7 +47,7 @@ class ChecklistTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/x/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
             ...$overrides,
         ];
     }

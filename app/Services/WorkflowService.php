@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Document;
 use App\Models\Review;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -33,6 +34,26 @@ class WorkflowService
         3 => Document::STATUS_PENDING_L3,
     ];
 
+    /**
+     * Who reviews at each level.
+     */
+    private const ROLE_BY_LEVEL = [
+        1 => User::ROLE_L1,
+        2 => User::ROLE_L2,
+        3 => User::ROLE_L3,
+    ];
+
+    /**
+     * Where each submitter's document starts: the level above their own.
+     */
+    private const FIRST_LEVEL_BY_SUBMITTER_ROLE = [
+        User::ROLE_DOCUMENT_SOURCE => 1,
+        User::ROLE_L1 => 2,
+        User::ROLE_L2 => 3,
+    ];
+
+    public const NO_AVAILABLE_REVIEWER = 'No available reviewer';
+
     public function __construct(
         private TatService $tat,
         private NotificationService $notifications,
@@ -50,6 +71,33 @@ class WorkflowService
     public function pendingStatusFor(int $level): ?string
     {
         return self::PENDING_STATUS_BY_LEVEL[$level] ?? null;
+    }
+
+    /**
+     * The level a submitter's document starts at: a Document Source's at
+     * Level 1, an Immediate Supervisor's (L1) at Level 2, a Section Head's
+     * (L2) at Level 3. Nobody reviews at their own level or below.
+     */
+    public function firstLevelFor(User $submitter): int
+    {
+        return self::FIRST_LEVEL_BY_SUBMITTER_ROLE[$submitter->role]
+            ?? throw new \InvalidArgumentException("A {$submitter->role} account can't submit documents.");
+    }
+
+    /**
+     * Who the submitter can send the document to first: the active reviewers
+     * at their first level, never the submitter (Self-Review Restriction).
+     * For a Section Head (L2) it is the Division Chief (L3), picked for them.
+     *
+     * @return Collection<int, User>
+     */
+    public function firstReviewerOptionsFor(User $submitter): Collection
+    {
+        return User::active()
+            ->where('role', self::ROLE_BY_LEVEL[$this->firstLevelFor($submitter)])
+            ->whereKeyNot($submitter->id)
+            ->orderBy('name')
+            ->get(['id', 'name', 'email']);
     }
 
     /**
@@ -113,11 +161,15 @@ class WorkflowService
     }
 
     /**
-     * First submission: new reference number, assigned to the chosen L1 at
-     * Level 1. The links or files are the original submission's attachments;
-     * no revision is made until the document is resubmitted.
+     * First submission: new reference number, assigned to the first reviewer
+     * at the submitter's first level (see firstLevelFor). A Section Head's
+     * (L2) document goes to the active Division Chief (L3), so they pass no
+     * reviewer. The links or files are the original submission's
+     * attachments; no revision is made until the document is resubmitted.
      *
      * @param  list<array<string, mixed>>  $attachments  Rows from AttachmentService.
+     *
+     * @throws ValidationException When the reviewer isn't one of the options.
      */
     public function submit(
         User $submitter,
@@ -125,35 +177,59 @@ class WorkflowService
         ?string $otherType,
         ?string $description,
         array $attachments,
-        int $l1ReviewerId,
+        ?int $firstReviewerId,
     ): Document {
-        return $this->savingAttachments($attachments, fn () => DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $attachments, $l1ReviewerId) {
-            $document = Document::create([
-                'reference_number' => $this->nextReferenceNumber($documentType),
-                'description' => $description,
-                'document_type' => $documentType,
-                'document_type_other' => $documentType === 'Other' ? $otherType : null,
-                'submitted_at' => now(),
-                'status' => Document::STATUS_PENDING_L1,
-                'review_state' => Document::REVIEW_STATE_NEW,
-                'current_review_level' => 1,
-                'submitted_by' => $submitter->id,
-                'assigned_reviewer_id' => $l1ReviewerId,
-                'assigned_at' => now(),
-            ]);
+        return $this->savingAttachments($attachments, function () use ($submitter, $documentType, $otherType, $description, $attachments, $firstReviewerId) {
+            $level = $this->firstLevelFor($submitter);
+            $reviewer = $this->firstReviewer($submitter, $level, $firstReviewerId);
 
-            foreach ($attachments as $attachment) {
-                $document->attachments()->create($attachment);
-            }
+            return DB::transaction(function () use ($submitter, $documentType, $otherType, $description, $attachments, $level, $reviewer) {
+                $document = Document::create([
+                    'reference_number' => $this->nextReferenceNumber($documentType),
+                    'description' => $description,
+                    'document_type' => $documentType,
+                    'document_type_other' => $documentType === 'Other' ? $otherType : null,
+                    'submitted_at' => now(),
+                    'status' => $this->pendingStatusFor($level),
+                    'review_state' => Document::REVIEW_STATE_NEW,
+                    'current_review_level' => $level,
+                    'first_review_level' => $level,
+                    'first_reviewer_id' => $reviewer->id,
+                    'submitted_by' => $submitter->id,
+                    'assigned_reviewer_id' => $reviewer->id,
+                    'assigned_at' => now(),
+                ]);
 
-            $this->notifications->notify(
-                $l1ReviewerId,
-                $document,
-                "{$submitter->name} submitted {$document->reference_number} for your review.",
-            );
+                foreach ($attachments as $attachment) {
+                    $document->attachments()->create($attachment);
+                }
 
-            return $document;
-        }));
+                $this->notifications->notify(
+                    $reviewer->id,
+                    $document,
+                    "{$submitter->name} submitted {$document->reference_number} for your review.",
+                );
+
+                return $document;
+            });
+        });
+    }
+
+    /**
+     * The chosen first reviewer, checked against the options. At Level 3
+     * there is no choice: it is the active Division Chief (L3).
+     *
+     * @throws ValidationException
+     */
+    private function firstReviewer(User $submitter, int $level, ?int $chosenId): User
+    {
+        $options = $this->firstReviewerOptionsFor($submitter);
+        if ($options->isEmpty()) {
+            throw ValidationException::withMessages(['first_reviewer_id' => self::NO_AVAILABLE_REVIEWER]);
+        }
+
+        return ($level === 3 ? $options->first() : $options->firstWhere('id', $chosenId))
+            ?? throw ValidationException::withMessages(['first_reviewer_id' => 'Select a valid reviewer.']);
     }
 
     /**

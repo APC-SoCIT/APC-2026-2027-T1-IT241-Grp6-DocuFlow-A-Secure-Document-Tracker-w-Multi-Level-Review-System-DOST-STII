@@ -50,7 +50,7 @@ class ReviewStateTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/x/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::latest('id')->firstOrFail();
         $this->assertSame('new', $this->state($document));
@@ -91,7 +91,7 @@ class ReviewStateTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/x/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::latest('id')->firstOrFail();
         $this->actingAs($this->l1)->get(route('documents.show', $document));

@@ -150,15 +150,15 @@ class AccountStatusTest extends TestCase
 
         $this->actingAs($this->source)->get(route('documents.create'))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->has('l1Reviewers', 1)
-                ->where('l1Reviewers.0.id', $this->l1->id));
+                ->has('firstReview.reviewers', 1)
+                ->where('firstReview.reviewers.0.id', $this->l1->id));
 
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc123/edit'],
-            'l1_reviewer_id' => $this->l1b->id,
-        ])->assertSessionHasErrors(['l1_reviewer_id' => 'Select a valid Immediate Supervisor (L1).']);
+            'first_reviewer_id' => $this->l1b->id,
+        ])->assertSessionHasErrors(['first_reviewer_id' => 'Select a valid Immediate Supervisor (L1).']);
 
         $this->assertSame(0, Document::count());
     }
@@ -169,7 +169,7 @@ class AccountStatusTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc123/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
         ])->assertSessionHasNoErrors();
         $document = Document::firstOrFail();
 
@@ -197,7 +197,7 @@ class AccountStatusTest extends TestCase
             'document_type' => 'Memo',
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc123/edit'],
-            'l1_reviewer_id' => $this->l1->id,
+            'first_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::firstOrFail();
 
