@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -60,6 +61,8 @@ class DocumentDetailTest extends TestCase
 
     public function test_details_show_level_reviewer_tat_and_overdue(): void
     {
+        // Submitted on a Monday (working days: Monday to Thursday).
+        $this->travelTo(Carbon::parse('2026-10-05 10:00', 'Asia/Manila'));
         $document = $this->submit();
 
         $this->actingAs($this->source)->get(route('documents.show', $document))
@@ -74,14 +77,19 @@ class DocumentDetailTest extends TestCase
                 ->where('originalAttachments.0.kind', 'link')
                 ->where('originalAttachments.0.embed_url', 'https://docs.google.com/document/d/abc123/preview'));
 
-        // On day 6 with the same reviewer it is overdue (more than 5 days).
-        $this->travel(6)->days();
+        // Working day 6 is Wednesday the following week: overdue (more than 5).
+        $this->travelTo(Carbon::parse('2026-10-13 10:00', 'Asia/Manila'));
+        $this->actingAs($this->source)->get(route('documents.show', $document))
+            ->assertInertia(fn ($page) => $page
+                ->where('document.tat_days', 5)
+                ->where('document.is_overdue', false));
+        $this->travelTo(Carbon::parse('2026-10-14 10:00', 'Asia/Manila'));
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
                 ->where('document.tat_days', 6)
                 ->where('document.is_overdue', true));
 
-        // Forwarding stops the clock: the L2 starts at 0 days.
+        // Forwarding stops the clock: the L2 starts at 0 working days.
         $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id]);
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page

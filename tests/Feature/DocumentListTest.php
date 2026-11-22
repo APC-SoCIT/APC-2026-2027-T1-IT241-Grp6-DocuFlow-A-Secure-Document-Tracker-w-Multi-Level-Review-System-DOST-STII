@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\User;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
@@ -105,8 +106,10 @@ class DocumentListTest extends TestCase
 
     public function test_list_rows_have_the_required_columns(): void
     {
+        // Submitted on a Monday; Wednesday the following week is working day 6.
+        $this->travelTo(Carbon::parse('2026-10-05 10:00', 'Asia/Manila'));
         $document = $this->submit($this->source, $this->l1);
-        $this->travel(6)->days();
+        $this->travelTo(Carbon::parse('2026-10-14 10:00', 'Asia/Manila'));
 
         $this->actingAs($this->source)->get(route('documents.index'))
             ->assertInertia(fn ($page) => $page

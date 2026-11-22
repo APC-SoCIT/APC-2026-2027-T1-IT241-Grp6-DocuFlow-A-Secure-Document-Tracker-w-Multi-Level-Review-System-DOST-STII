@@ -7,6 +7,7 @@ use App\Models\Notification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -442,17 +443,25 @@ class DocumentWorkflowTest extends TestCase
         $this->assertSame("POLICY-{$year}-00001", $this->submit(['document_type' => 'Policy Draft'])->reference_number);
     }
 
-    public function test_tat_is_the_calendar_days_from_assignment_to_the_review_action(): void
+    public function test_tat_is_the_working_days_from_assignment_to_the_review_action(): void
     {
-        foreach ([4, 5, 6] as $days) {
+        // Submitted on Monday 5 October; working days are Monday to Thursday.
+        $reviewedOn = [
+            '2026-10-05' => 0, // the same day
+            '2026-10-08' => 3, // Tue, Wed, Thu
+            '2026-10-11' => 3, // Friday to Sunday don't count
+            '2026-10-12' => 4, // Monday
+            '2026-10-13' => 5,
+        ];
+        foreach ($reviewedOn as $date => $workingDays) {
+            $this->travelTo(Carbon::parse('2026-10-05 10:00', 'Asia/Manila'));
             $document = $this->submit();
 
-            $this->travel($days)->days();
+            $this->travelTo(Carbon::parse("{$date} 15:00", 'Asia/Manila'));
             $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id]);
-            $this->travelBack();
 
             $review = $document->reviews()->latest('id')->firstOrFail();
-            $this->assertSame($days, $review->tat_days, "TAT after {$days} days");
+            $this->assertSame($workingDays, $review->tat_days, "TAT when reviewed on {$date}");
         }
     }
 

@@ -720,7 +720,7 @@ class WorkflowService
                 'review_level' => $level,
                 'remarks' => $remarks,
                 'action' => $action,
-                'tat_days' => $this->tat->daysSinceAssignment($document),
+                'tat_days' => $this->tat->workingDaysSinceAssignment($document),
             ]);
 
             $this->audit->record(self::REVIEW_AUDIT_ACTIONS[$action], $reviewer, $document, array_filter([

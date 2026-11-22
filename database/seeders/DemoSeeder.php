@@ -55,7 +55,7 @@ class DemoSeeder extends Seeder
 
         // --- Mostly the first L1 (Sofia) ---------------------------------------
 
-        // 1. Approved after the full chain; each review is slower (TAT 2, 5 and 7 days).
+        // 1. Approved after the full chain (reviews 2, 5 and 7 calendar days apart).
         $doc = $this->submit('Report', ['description' => 'Research outputs across all STII divisions, with recommendations for 2026.'], $this->l1, $this->daysAgo(20), $this->pdf('Annual Research Output Report 2025', [
             'Summary of research outputs across all STII divisions.',
             'Section 1: Publications and citations',
@@ -104,7 +104,7 @@ class DemoSeeder extends Seeder
 
         // --- Mostly the second L1 (Carlo) and second L2 (Beejay) ---------------
 
-        // 6. Approved via the second L1 and L2 (TAT 1, 3 and 5 days).
+        // 6. Approved via the second L1 and L2 (reviews 1, 3 and 5 calendar days apart).
         $doc = $this->submit('Financial Record', [], $this->l1b, $this->daysAgo(25), $this->xlsx('Q2 Expenses', [
             ['Month', 'Supplies', 'Travel', 'Total'],
             ['April', 18000, 9500, 27500],
@@ -132,11 +132,11 @@ class DemoSeeder extends Seeder
         $this->review($doc, $this->l2b, 'endorse', $this->daysAgo(12), 'Endorsed.');
         $this->review($doc, $this->l3, 'return', $this->daysAgo(10), 'Please compare against Q3 2025 before this goes out.');
 
-        // 9. Pending L2 with Beejay for 7 days: overdue, opened (Ongoing).
-        $doc = $this->submit('Policy Draft', ['description' => 'Eligibility, schedules and reporting for remote work.'], $this->l1b, $this->daysAgo(12), $this->pdf('Draft Policy: Remote Work Guidelines', [
+        // 9. Pending L2 with Beejay for over two weeks: overdue, opened (Ongoing).
+        $doc = $this->submit('Policy Draft', ['description' => 'Eligibility, schedules and reporting for remote work.'], $this->l1b, $this->daysAgo(18), $this->pdf('Draft Policy: Remote Work Guidelines', [
             'Eligibility, schedules and reporting for remote work.',
         ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(7), 'Ready for the Section Head.', $this->l2b);
+        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(15), 'Ready for the Section Head.', $this->l2b);
         $this->opened($doc);
 
         // 10. Pending L3 with the Division Chief (endorsed by Nairb).
@@ -148,8 +148,8 @@ class DemoSeeder extends Seeder
         $this->review($doc, $this->l1b, 'forward', $this->daysAgo(4), 'Feasible scope.', $this->l2);
         $this->review($doc, $this->l2, 'endorse', $this->daysAgo(2), 'Recommend approval.');
 
-        // 11. Pending L1 with Carlo for 6 days: overdue (Word file).
-        $this->submit('Memo', [], $this->l1b, $this->daysAgo(6), $this->docx('Memorandum: Office Relocation', [
+        // 11. Pending L1 with Carlo for over two weeks: overdue (Word file).
+        $this->submit('Memo', [], $this->l1b, $this->daysAgo(15), $this->docx('Memorandum: Office Relocation', [
             'To: All STII personnel',
             'Subject: Temporary relocation of the Records Section',
             'The Records Section will move to the 3rd floor from October 15 to October 30.',
@@ -222,7 +222,7 @@ class DemoSeeder extends Seeder
     {
         $level = $document->current_review_level;
         $tat = app(TatService::class);
-        $tatDays = $tat->daysSinceAssignment($document, $at);
+        $tatDays = $tat->workingDaysSinceAssignment($document, $at);
         $revision = $document->latestRevision();
 
         $this->stamp(Review::create([

@@ -14,7 +14,7 @@ const ACTIONS = {
 };
 
 function days(n) {
-    return n === null || n === undefined ? null : `${n} ${n === 1 ? 'day' : 'days'}`;
+    return n === null || n === undefined ? null : `${n} ${n === 1 ? 'working day' : 'working days'}`;
 }
 
 // What a review was of: the original submission, or a revision (null = original).

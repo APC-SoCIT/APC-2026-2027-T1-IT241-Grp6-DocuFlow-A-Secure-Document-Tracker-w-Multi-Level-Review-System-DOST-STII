@@ -65,5 +65,8 @@ class DatabaseSeeder extends Seeder
                 'super_admin_type' => $account['super_admin_type'] ?? null,
             ])->save();
         }
+
+        // Days that don't count toward TAT.
+        $this->call(HolidaySeeder::class);
     }
 }

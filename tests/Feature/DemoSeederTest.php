@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\TatService;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 use ZipArchive;
@@ -22,6 +23,8 @@ class DemoSeederTest extends TestCase
     public function test_demo_data_covers_every_stage_with_valid_files(): void
     {
         Storage::fake();
+        // A fixed Thursday, so the working-day TATs are the same every day.
+        $this->travelTo(Carbon::parse('2026-11-19 10:00', 'Asia/Manila'));
 
         $this->seed(DemoSeeder::class);
 
@@ -33,9 +36,10 @@ class DemoSeederTest extends TestCase
             'returned_to_source' => 2,
         ], Document::query()->orderBy('status')->get()->countBy('status')->all());
 
-        // Approved in each section, with these TATs (days) per review.
+        // The two approved documents, with these TATs (working days, Monday
+        // to Thursday) per review. Nov 2 is a holiday and Nov 12 a work suspension.
         $this->assertEqualsCanonicalizing(
-            [[2, 5, 7], [1, 3, 5]],
+            [[0, 3, 3], [1, 3, 1]],
             Document::where('status', Document::STATUS_APPROVED)->get()
                 ->map(fn ($d) => $d->reviews()->orderBy('id')->pluck('tat_days')->all())->all(),
         );
@@ -48,7 +52,7 @@ class DemoSeederTest extends TestCase
             );
         }
 
-        // Overdue documents (pending with one reviewer for more than 5 days).
+        // Overdue documents (pending with one reviewer for more than 5 working days).
         $tat = app(TatService::class);
         $this->assertSame(2, Document::all()->filter(fn ($d) => $tat->isOverdue($d))->count());
 
