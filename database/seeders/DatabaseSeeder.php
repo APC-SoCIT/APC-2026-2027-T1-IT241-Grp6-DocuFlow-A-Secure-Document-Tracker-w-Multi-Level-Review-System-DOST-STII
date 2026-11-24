@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Document;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
@@ -68,5 +69,11 @@ class DatabaseSeeder extends Seeder
 
         // Days that don't count toward TAT.
         $this->call(HolidaySeeder::class);
+
+        // A fresh local database also gets the demo documents. Never on a
+        // database that already has documents, and never outside local.
+        if (app()->environment('local') && ! DemoSeeder::$running && Document::doesntExist()) {
+            $this->call(DemoSeeder::class);
+        }
     }
 }

@@ -3,14 +3,13 @@
 namespace Database\Seeders;
 
 use App\Models\Attachment;
+use App\Models\AuditLog;
 use App\Models\Document;
-use App\Models\DocumentRevision;
 use App\Models\Notification;
-use App\Models\Review;
 use App\Models\User;
-use App\Services\TatService;
+use App\Services\AttachmentService;
+use App\Services\DuplicateCheck;
 use App\Services\WorkflowService;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -18,14 +17,32 @@ use Illuminate\Support\Str;
 use ZipArchive;
 
 /**
- * Clean demo data: a few documents at every stage of the review flow, with
- * matching reviews, revisions and notifications on realistic past dates.
+ * Demo data: every case of the review flow, made with the app's own
+ * services at past dates, so reference numbers, TATs (working days),
+ * notifications, audit records and history are exactly what the app makes.
  *
- * DESTRUCTIVE: deletes every existing document, notification and upload.
+ * Shows: a Document Source's document at each status (Pending Level 1, 2
+ * and 3, Returned to Source, Cancelled by Source, Approved - Complete); an
+ * L1's own document starting at Level 2 and an L2's at Level 3; a document
+ * returned at Level 2 and resubmitted (back at Level 1); an overdue document
+ * at each level; several PDFs, and several links with "changes marked
+ * completed"; and a document with a duplicate warning.
+ *
+ * DESTRUCTIVE: deletes every existing document, its notifications, its
+ * audit records and the uploaded files.
  *   php artisan db:seed --class=DemoSeeder
+ * A fresh local database gets it from `php artisan migrate:fresh --seed`.
  */
 class DemoSeeder extends Seeder
 {
+    /** Set while this seeder runs, so DatabaseSeeder doesn't start it again. */
+    public static bool $running = false;
+
+    private WorkflowService $workflow;
+
+    /** "Today" for the demo, in Philippine time. */
+    private Carbon $today;
+
     private User $source;
 
     private User $l1;
@@ -40,306 +57,292 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
-        $this->call(DatabaseSeeder::class);
+        self::$running = true;
+        $clock = Carbon::getTestNow();
 
-        Notification::query()->delete();
-        Document::query()->delete(); // cascades to revisions and reviews
-        Storage::deleteDirectory('documents');
+        try {
+            $this->call(DatabaseSeeder::class);
+            $this->reset();
 
-        $this->source = User::where('email', 'source@docuflow.test')->firstOrFail();
-        $this->l1 = User::where('email', 'l1@docuflow.test')->firstOrFail();     // L1
-        $this->l1b = User::where('email', 'l1b@docuflow.test')->firstOrFail();       // second L1
-        $this->l2 = User::where('email', 'l2@docuflow.test')->firstOrFail();           // L2
-        $this->l2b = User::where('email', 'l2b@docuflow.test')->firstOrFail();  // second L2
-        $this->l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();            // L3
+            $this->workflow = app(WorkflowService::class);
+            $this->today = now('Asia/Manila');
+            $this->source = User::where('email', 'source@docuflow.test')->firstOrFail();
+            $this->l1 = User::where('email', 'l1@docuflow.test')->firstOrFail();     // Sofia
+            $this->l1b = User::where('email', 'l1b@docuflow.test')->firstOrFail();   // Carlo
+            $this->l2 = User::where('email', 'l2@docuflow.test')->firstOrFail();     // Nairb
+            $this->l2b = User::where('email', 'l2b@docuflow.test')->firstOrFail();   // Beejay
+            $this->l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();     // RomeoJr
 
-        // --- Mostly the first L1 (Sofia) ---------------------------------------
+            $this->documents();
+            $this->leaveTheLatestNotificationUnread();
+        } finally {
+            Carbon::setTestNow($clock);
+            self::$running = false;
+        }
+    }
 
-        // 1. Approved after the full chain (reviews 2, 5 and 7 calendar days apart).
-        $doc = $this->submit('Report', ['description' => 'Research outputs across all STII divisions, with recommendations for 2026.'], $this->l1, $this->daysAgo(20), $this->pdf('Annual Research Output Report 2025', [
+    private function documents(): void
+    {
+        // --- Approved - Complete ---------------------------------------------
+
+        // A. Through all three levels.
+        $annualReport = $this->pdf('Annual Research Output Report 2025', [
             'Summary of research outputs across all STII divisions.',
             'Section 1: Publications and citations',
             'Section 2: Technology transfers',
             'Section 3: Recommendations for 2026',
-        ]));
-        $this->review($doc, $this->l1, 'forward', $this->daysAgo(18), 'Complete and well documented.', $this->l2);
-        $this->review($doc, $this->l2, 'endorse', $this->daysAgo(13), 'Endorsed for approval.');
-        $this->review($doc, $this->l3, 'approve', $this->daysAgo(6), 'Approved for publication.');
+        ]);
+        $this->at(30);
+        $approved = $this->submit($this->source, $this->l1, 'Report', $this->files($annualReport),
+            'Research outputs across all STII divisions, with recommendations for 2026.');
+        $this->at(28);
+        $this->review($approved, $this->l1, 'forward', 'Complete and well documented.', $this->l2);
+        $this->at(26);
+        $this->review($approved, $this->l2, 'endorse', 'Endorsed for approval.');
+        $this->at(22);
+        $this->review($approved, $this->l3, 'approve', 'Approved for publication.');
 
-        // 2. Returned by L1, then resubmitted as revision 1: back with the same L1, opened.
-        $doc = $this->submit('Other', ['other' => 'Equipment Inventory', 'description' => 'Laboratory equipment on hand as of September 2026.'], $this->l1, $this->daysAgo(7), $this->pdf('Equipment Inventory Summary', [
-            'Inventory of laboratory equipment as of September 2026.',
-            'Totals per division are listed below.',
-        ]));
-        $this->review($doc, $this->l1, 'return', $this->daysAgo(5), 'Please add the serial numbers for each item.');
-        $this->resubmit($doc, $this->daysAgo(3), 'Added serial numbers for all items.', $this->pdf('Equipment Inventory Summary (rev. 1)', [
-            'Inventory of laboratory equipment as of September 2026.',
-            'Serial numbers added for every item.',
-        ]));
-        $this->opened($doc);
+        // B. Through the second L1 and L2 (an Excel file).
+        $this->at(27);
+        $doc = $this->submit($this->source, $this->l1b, 'Financial Record', $this->files($this->xlsx('Q2 Expenses', [
+            ['Month', 'Supplies', 'Travel', 'Total'],
+            ['April', 18000, 9500, 27500],
+            ['May', 21000, 4000, 25000],
+            ['June', 16500, 12000, 28500],
+        ])));
+        $this->at(26);
+        $this->review($doc, $this->l1b, 'forward', 'Totals reconcile with the ledger.', $this->l2b);
+        $this->at(24);
+        $this->review($doc, $this->l2b, 'endorse', 'Endorsed.');
+        $this->at(20);
+        $this->review($doc, $this->l3, 'approve', 'Approved.');
 
-        // 3. Pending L2 with Nairb (Excel file).
-        $doc = $this->submit('Financial Record', ['description' => 'Proposed purchase of laptops, a printer and a scanner.'], $this->l1, $this->daysAgo(3), $this->xlsx('Budget', [
+        // --- Waiting for review ----------------------------------------------
+
+        // C. Pending Level 1 with Sofia: several PDFs, not opened yet (New).
+        $this->at(2);
+        $this->submit($this->source, $this->l1, 'Project Proposal', $this->files(
+            $this->pdf('Project Proposal: Digital Archive Pilot', [
+                'Objective: digitize 10,000 archival records in 12 months.',
+                'Timeline: January to December 2027',
+            ]),
+            $this->pdf('Annex A: Budget', ['Scanning equipment: PHP 650,000', 'Staff: PHP 550,000', 'Total: PHP 1,200,000']),
+            $this->pdf('Annex B: Work Plan', ['Q1: procurement', 'Q2 to Q4: scanning and indexing']),
+        ), 'Digitize 10,000 archival records in 12 months.');
+
+        // D. Pending Level 2 with Nairb, opened (Ongoing).
+        $this->at(4);
+        $doc = $this->submit($this->source, $this->l1, 'Financial Record', $this->files($this->xlsx('Budget', [
             ['Item', 'Quantity', 'Unit cost', 'Total'],
             ['Laptop', 2, 45000, 90000],
             ['Printer', 1, 12500, 12500],
             ['Scanner', 1, 18000, 18000],
             ['', '', 'Grand total', 120500],
-        ]));
-        $this->review($doc, $this->l1, 'forward', $this->daysAgo(2), 'Figures match the purchase requests.', $this->l2);
+        ])), 'Proposed purchase of laptops, a printer and a scanner.');
+        $this->at(2);
+        $this->review($doc, $this->l1, 'forward', 'Figures match the purchase requests.', $this->l2);
+        $this->open($doc, $this->l2);
 
-        // 4. Pending L1 with Sofia, submitted yesterday (New).
-        $this->submit('Report', [], $this->l1, $this->daysAgo(1), $this->pdf('Monthly Accomplishment Report: September 2026', [
-            'Key accomplishments for the month of September 2026.',
-            '1. Completed the user survey for the library portal.',
-            '2. Conducted two training sessions on research databases.',
-        ]));
+        // E. Pending Level 3: several Google Workspace links, and the
+        //    submitter marked changes to them as completed.
+        $this->at(5);
+        $doc = $this->submit($this->source, $this->l1b, 'Report', $this->links(
+            'https://docs.google.com/document/d/DEMO-library-usage-report/edit',
+            'https://docs.google.com/spreadsheets/d/DEMO-library-usage-figures/edit',
+        ), 'Visits, loans and database sessions for July to September 2026.');
+        $this->at(4);
+        $this->review($doc, $this->l1b, 'forward', 'Data is complete.', $this->l2b);
+        $this->at(3);
+        $this->review($doc, $this->l2b, 'endorse', 'Endorsed.');
+        $this->at(2);
+        $this->workflow->markChangesCompleted($doc->fresh(), $this->source, 'Updated the figures in the summary sheet.');
 
-        // 5. Submitted by an L2 (Nairb): skips Levels 1 and 2, straight to the
-        //    Division Chief at Level 3.
-        $this->submit('Project Proposal', ['description' => 'One booking calendar for all laboratory rooms.'], $this->l3, $this->daysAgo(3), $this->pdf('Project Proposal: Shared Lab Booking System', [
-            'Objective: one booking calendar for all laboratory rooms.',
-            'Budget: PHP 350,000',
-        ]), $this->l2);
-
-        // --- Mostly the second L1 (Carlo) and second L2 (Beejay) ---------------
-
-        // 6. Approved via the second L1 and L2 (reviews 1, 3 and 5 calendar days apart).
-        $doc = $this->submit('Financial Record', [], $this->l1b, $this->daysAgo(25), $this->xlsx('Q2 Expenses', [
-            ['Month', 'Supplies', 'Travel', 'Total'],
-            ['April', 18000, 9500, 27500],
-            ['May', 21000, 4000, 25000],
-            ['June', 16500, 12000, 28500],
-        ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(24), 'Totals reconcile with the ledger.', $this->l2b);
-        $this->review($doc, $this->l2b, 'endorse', $this->daysAgo(21), 'Endorsed.');
-        $this->review($doc, $this->l3, 'approve', $this->daysAgo(16), 'Approved.');
-
-        // 7. Returned by the Section Head (L2), waiting for the Document Source.
-        $doc = $this->submit('Policy Draft', ['description' => 'Retention periods for official records across DOST-STII.'], $this->l1b, $this->daysAgo(9), $this->pdf('Draft Policy: Records Retention', [
-            'Purpose: define retention periods for official records.',
-            'Scope: all divisions of DOST-STII.',
-            'Retention schedule: to follow in the annex.',
-        ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(8), 'Good basis for the policy.', $this->l2b);
-        $this->review($doc, $this->l2b, 'return', $this->daysAgo(4), "The annex with the retention schedule is missing.\nPlease attach it and cite the legal basis for each period.");
-
-        // 8. Returned by the Division Chief (L3) after endorsement.
-        $doc = $this->submit('Report', [], $this->l1b, $this->daysAgo(15), $this->pdf('Library Usage Report: Q3 2026', [
+        // F. Returned to Source by the Division Chief.
+        $this->at(12);
+        $doc = $this->submit($this->source, $this->l1b, 'Report', $this->files($this->pdf('Library Usage Report: Q3 2026', [
             'Visits, loans and database sessions for July to September 2026.',
-        ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(14), 'Data is complete.', $this->l2b);
-        $this->review($doc, $this->l2b, 'endorse', $this->daysAgo(12), 'Endorsed.');
-        $this->review($doc, $this->l3, 'return', $this->daysAgo(10), 'Please compare against Q3 2025 before this goes out.');
+        ])));
+        $this->at(11);
+        $this->review($doc, $this->l1b, 'forward', 'Data is complete.', $this->l2b);
+        $this->at(10);
+        $this->review($doc, $this->l2b, 'endorse', 'Endorsed.');
+        $this->at(8);
+        $this->review($doc, $this->l3, 'return', 'Please compare against Q3 2025 before this goes out.');
 
-        // 9. Pending L2 with Beejay for over two weeks: overdue, opened (Ongoing).
-        $doc = $this->submit('Policy Draft', ['description' => 'Eligibility, schedules and reporting for remote work.'], $this->l1b, $this->daysAgo(18), $this->pdf('Draft Policy: Remote Work Guidelines', [
-            'Eligibility, schedules and reporting for remote work.',
-        ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(15), 'Ready for the Section Head.', $this->l2b);
-        $this->opened($doc);
+        // G. Returned at Level 2 and resubmitted: back with Sofia at Level 1, opened.
+        $this->at(9);
+        $doc = $this->submit($this->source, $this->l1, 'Other', $this->files($this->pdf('Equipment Inventory Summary', [
+            'Inventory of laboratory equipment as of September 2026.',
+            'Totals per division are listed below.',
+        ])), 'Laboratory equipment on hand as of September 2026.', 'Equipment Inventory');
+        $this->at(8);
+        $this->review($doc, $this->l1, 'forward', 'Looks complete.', $this->l2);
+        $this->at(6);
+        $this->review($doc, $this->l2, 'return', 'Please add the serial numbers for each item.');
+        $this->at(3);
+        $this->workflow->resubmit($doc->fresh(), $this->source, $this->files($this->pdf('Equipment Inventory Summary (rev. 1)', [
+            'Inventory of laboratory equipment as of September 2026.',
+            'Serial numbers added for every item.',
+        ])), 'Added serial numbers for all items.');
+        $this->open($doc, $this->l1);
 
-        // 10. Pending L3 with the Division Chief (endorsed by Nairb).
-        $doc = $this->submit('Project Proposal', ['description' => 'Digitize 10,000 archival records in 12 months.'], $this->l1b, $this->daysAgo(5), $this->pdf('Project Proposal: Digital Archive Pilot', [
-            'Objective: digitize 10,000 archival records in 12 months.',
-            'Budget: PHP 1,200,000',
-            'Timeline: January to December 2027',
-        ]));
-        $this->review($doc, $this->l1b, 'forward', $this->daysAgo(4), 'Feasible scope.', $this->l2);
-        $this->review($doc, $this->l2, 'endorse', $this->daysAgo(2), 'Recommend approval.');
+        // H. Cancelled by Source before Carlo opened it.
+        $this->at(1, 9);
+        $doc = $this->submit($this->source, $this->l1b, 'Memo', $this->files($this->docx('Memorandum: Training Schedule', [
+            'Training on research databases, December 2026.',
+        ])));
+        $this->at(1, 11);
+        $this->workflow->cancel($doc->fresh(), $this->source, 'Wrong file attached');
 
-        // 11. Pending L1 with Carlo for over two weeks: overdue (Word file).
-        $this->submit('Memo', [], $this->l1b, $this->daysAgo(15), $this->docx('Memorandum: Office Relocation', [
+        // --- Overdue: more than 5 working days with one reviewer -------------
+
+        // I. At Level 1 with Carlo (a Word file), not opened.
+        $this->at(21);
+        $this->submit($this->source, $this->l1b, 'Memo', $this->files($this->docx('Memorandum: Office Relocation', [
             'To: All STII personnel',
             'Subject: Temporary relocation of the Records Section',
             'The Records Section will move to the 3rd floor from October 15 to October 30.',
             'Please coordinate document requests through the division secretaries.',
-        ]));
+        ])));
 
-        // 12. Submitted by an L1 (Sofia): skips Level 1, with Beejay at Level 2; opened (Ongoing).
-        $doc = $this->submit('Memo', [], $this->l2b, $this->daysAgo(2), $this->docx('Memorandum: Section A Leave Schedule', [
+        // J. At Level 2 with Beejay, opened.
+        $this->at(24);
+        $doc = $this->submit($this->source, $this->l1b, 'Policy Draft', $this->files($this->pdf('Draft Policy: Remote Work Guidelines', [
+            'Eligibility, schedules and reporting for remote work.',
+        ])), 'Eligibility, schedules and reporting for remote work.');
+        $this->at(21);
+        $this->review($doc, $this->l1b, 'forward', 'Ready for the Section Head.', $this->l2b);
+        $this->open($doc, $this->l2b);
+
+        // K. At Level 3 with the Division Chief.
+        $this->at(26);
+        $doc = $this->submit($this->source, $this->l1, 'Policy Draft', $this->files($this->pdf('Draft Policy: Records Retention', [
+            'Purpose: define retention periods for official records.',
+            'Scope: all divisions of DOST-STII.',
+        ])), 'Retention periods for official records across DOST-STII.');
+        $this->at(25);
+        $this->review($doc, $this->l1, 'forward', 'Good basis for the policy.', $this->l2);
+        $this->at(21);
+        $this->review($doc, $this->l2, 'endorse', 'Recommend approval.');
+
+        // --- Submitted by reviewers: they start above their own level -------
+
+        // L. Sofia (L1): starts at Level 2 with Beejay, opened.
+        $this->at(2);
+        $doc = $this->submit($this->l1, $this->l2b, 'Memo', $this->files($this->docx('Memorandum: Section A Leave Schedule', [
             'Planned leave for Section A staff, November to December 2026.',
-        ]), $this->l1);
-        $this->opened($doc);
+        ])));
+        $this->open($doc, $this->l2b);
 
-        // Whoever has to act next (or hear the outcome) has an unread notification.
+        // M. Nairb (L2): starts at Level 3 with the Division Chief.
+        $this->at(3);
+        $this->submit($this->l2, null, 'Project Proposal', $this->files($this->pdf('Project Proposal: Shared Lab Booking System', [
+            'Objective: one booking calendar for all laboratory rooms.',
+            'Budget: PHP 350,000',
+        ])), 'One booking calendar for all laboratory rooms.');
+
+        // --- A possible duplicate, submitted anyway --------------------------
+
+        // N. The same file as A: the reviewer sees the warning.
+        $this->at(1);
+        $this->submit($this->source, $this->l1b, 'Report', $this->files($annualReport),
+            'Annual research output report, for the division meeting.', duplicates: new DuplicateCheck(duplicateOf: $approved));
+    }
+
+    /**
+     * Clear what an earlier run made: documents (with their revisions,
+     * reviews and attachments), their notifications and audit records,
+     * and the uploaded files.
+     */
+    private function reset(): void
+    {
+        Notification::query()->delete();
+        AuditLog::query()->whereNotNull('document_id')->delete();
+        Document::query()->delete();
+        Storage::deleteDirectory('documents');
+    }
+
+    /**
+     * Move the clock to $daysAgo days before today, at $hour (Philippine time).
+     */
+    private function at(int $daysAgo, int $hour = 10): void
+    {
+        Carbon::setTestNow($this->today->copy()->subDays($daysAgo)->setTime($hour, 0)->utc());
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $attachments
+     */
+    private function submit(
+        User $submitter,
+        ?User $firstReviewer,
+        string $type,
+        array $attachments,
+        ?string $description = null,
+        ?string $otherType = null,
+        DuplicateCheck $duplicates = new DuplicateCheck,
+    ): Document {
+        return $this->workflow->submit($submitter, $type, $otherType, $description, $attachments, $firstReviewer?->id, $duplicates);
+    }
+
+    private function review(Document $document, User $reviewer, string $action, string $remarks, ?User $l2 = null): void
+    {
+        $this->workflow->review($document->fresh(), $reviewer, $action, $remarks, $l2?->id);
+    }
+
+    /**
+     * The assigned reviewer opens it: New becomes Ongoing.
+     */
+    private function open(Document $document, User $reviewer): void
+    {
+        $this->workflow->markOpenedBy($document->fresh(), $reviewer);
+    }
+
+    /**
+     * Store the files and return their attachment rows (as AttachmentService
+     * does for uploads: location, original name, size and SHA-256 hash).
+     *
+     * @param  array{0: string, 1: string, 2: string}  ...$files  [contents, extension, original name]
+     * @return list<array<string, mixed>>
+     */
+    private function files(array ...$files): array
+    {
+        return array_map(function (array $file) {
+            [$contents, $extension, $fileName] = $file;
+            $path = 'documents/demo-'.Str::random(16).'.'.$extension;
+            Storage::put($path, $contents);
+
+            return [
+                'kind' => Attachment::KIND_FILE,
+                'file_path' => $path,
+                'file_name' => $fileName,
+                'file_size' => strlen($contents),
+                'hash' => hash('sha256', $contents),
+            ];
+        }, $files);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function links(string ...$urls): array
+    {
+        return app(AttachmentService::class)->linkRows($urls);
+    }
+
+    /**
+     * Older notifications read; for each document, the latest one to whoever
+     * acts next (its reviewer, or the submitter once it is back with them)
+     * left unread.
+     */
+    private function leaveTheLatestNotificationUnread(): void
+    {
+        Notification::query()->update(['is_read' => true]);
+
         foreach (Document::all() as $document) {
-            $document->notifications()->latest('id')->first()?->update(['is_read' => false]);
+            $nextPerson = $document->assigned_reviewer_id ?? $document->submitted_by;
+            $document->notifications()->where('user_id', $nextPerson)->latest('id')->first()?->update(['is_read' => false]);
         }
-    }
-
-    private function daysAgo(int $days): Carbon
-    {
-        // Mid-morning Philippine time, so day boundaries are unambiguous.
-        return now('Asia/Manila')->subDays($days)->setTime(10, 0)->utc();
-    }
-
-    /**
-     * @param  array{description?: string, other?: string}  $details
-     * @param  array{0: string, 1: string, 2: string}  $file  [contents, extension, original name]
-     *
-     * Mirror WorkflowService::submit: the document starts at the level above
-     * its submitter's (a Document Source's at Level 1, an L1's at Level 2,
-     * an L2's at Level 3) with the given first reviewer.
-     */
-    private function submit(string $type, array $details, User $firstReviewer, Carbon $at, array $file, ?User $submitter = null): Document
-    {
-        $submitter ??= $this->source;
-        $workflow = app(WorkflowService::class);
-        $level = $workflow->firstLevelFor($submitter);
-        [$contents, $extension, $fileName] = $file;
-        $path = 'documents/demo-'.Str::random(16).'.'.$extension;
-        Storage::put($path, $contents);
-
-        $document = Document::create([
-            'reference_number' => $workflow->nextReferenceNumber($type),
-            'description' => $details['description'] ?? null,
-            'document_type' => $type,
-            'document_type_other' => $details['other'] ?? null,
-            'submitted_at' => $at,
-            'status' => $workflow->pendingStatusFor($level),
-            'review_state' => Document::REVIEW_STATE_NEW,
-            'current_review_level' => $level,
-            'first_review_level' => $level,
-            'first_reviewer_id' => $firstReviewer->id,
-            'submitted_by' => $submitter->id,
-            'assigned_reviewer_id' => $firstReviewer->id,
-            'assigned_at' => $at,
-        ]);
-        $this->stamp($document, $at);
-        $this->attachFile($document, null, $path, $fileName, $contents, $at);
-
-        $this->notify($firstReviewer, $document, "{$submitter->name} submitted {$document->reference_number} for your review.", $at);
-
-        return $document;
-    }
-
-    /**
-     * Mirror ReviewController: save the review with its TAT, move the
-     * document on and notify the next person.
-     */
-    private function review(Document $document, User $reviewer, string $action, Carbon $at, string $remarks, ?User $next = null): void
-    {
-        $level = $document->current_review_level;
-        $tat = app(TatService::class);
-        $tatDays = $tat->workingDaysSinceAssignment($document, $at);
-        $revision = $document->latestRevision();
-
-        $this->stamp(Review::create([
-            'document_id' => $revision ? null : $document->id,
-            'revision_id' => $revision?->id,
-            'reviewer_id' => $reviewer->id,
-            'review_level' => $level,
-            'remarks' => $remarks,
-            'action' => $action,
-            'tat_days' => $tatDays,
-        ]), $at);
-
-        $ref = $document->reference_number;
-
-        if ($action === 'return' || $action === 'approve') {
-            $document->update([
-                'status' => $action === 'return' ? Document::STATUS_RETURNED : Document::STATUS_APPROVED,
-                'review_state' => null,
-                'assigned_reviewer_id' => null,
-                'assigned_at' => null,
-            ]);
-            $this->notify($document->submitter, $document, $action === 'return'
-                ? "{$reviewer->name} returned {$ref} at Level {$level}. Review the remarks and resubmit."
-                : "{$reviewer->name} approved {$ref}. Review is complete.", $at);
-        } else {
-            $next ??= $this->l3; // endorse goes to the one L3
-            $nextLevel = $level + 1;
-            $document->update([
-                'status' => $nextLevel === 2 ? Document::STATUS_PENDING_L2 : Document::STATUS_PENDING_L3,
-                'review_state' => Document::REVIEW_STATE_NEW,
-                'current_review_level' => $nextLevel,
-                'assigned_reviewer_id' => $next->id,
-                'assigned_at' => $at,
-            ]);
-            $verb = $action === 'forward' ? 'forwarded' : 'endorsed';
-            $this->notify($next, $document, "{$reviewer->name} {$verb} {$ref} to you for Level {$nextLevel} review.", $at);
-        }
-
-        $this->stamp($document, $document->created_at, $at);
-    }
-
-    /**
-     * Mirror WorkflowService::resubmit: new revision with its own file, back
-     * to the first reviewer at the first review level. The original
-     * submission keeps its file.
-     *
-     * @param  array{0: string, 1: string, 2: string}  $file
-     */
-    private function resubmit(Document $document, Carbon $at, string $changeNote, array $file): void
-    {
-        [$contents, $extension, $fileName] = $file;
-        $path = 'documents/demo-'.Str::random(16).'.'.$extension;
-        Storage::put($path, $contents);
-
-        $workflow = app(WorkflowService::class);
-        $reviewer = $workflow->resubmissionReviewerFor($document);
-        $level = $document->first_review_level;
-        $revisionNumber = $document->revisions()->count() + 1;
-
-        $revision = $this->stamp($document->revisions()->create([
-            'revision_number' => $revisionNumber,
-            'change_note' => $changeNote,
-            'submitted_by' => $document->submitted_by,
-        ]), $at);
-        $this->attachFile($document, $revision, $path, $fileName, $contents, $at);
-
-        $document->update([
-            'status' => $workflow->pendingStatusFor($level),
-            'review_state' => Document::REVIEW_STATE_NEW,
-            'current_review_level' => $level,
-            'assigned_reviewer_id' => $reviewer->id,
-            'assigned_at' => $at,
-        ]);
-        $this->stamp($document, $document->created_at, $at);
-
-        $this->notify($reviewer, $document, "{$document->submitter->name} resubmitted {$document->reference_number} (revision {$revisionNumber}) for your review.", $at);
-    }
-
-    /**
-     * The assigned reviewer has opened it (story #27): New becomes Ongoing.
-     */
-    private function opened(Document $document): void
-    {
-        $document->forceFill(['review_state' => Document::REVIEW_STATE_ONGOING])->saveQuietly();
-    }
-
-    private function notify(User $user, Document $document, string $message, Carbon $at): void
-    {
-        $this->stamp(Notification::create([
-            'user_id' => $user->id,
-            'document_id' => $document->id,
-            'message' => $message,
-            'is_read' => true, // the latest one per document is reopened in run()
-        ]), $at);
-    }
-
-    /**
-     * Mirror AttachmentService: the stored file's location, name, size and hash.
-     */
-    private function attachFile(Document $document, ?DocumentRevision $revision, string $path, string $fileName, string $contents, Carbon $at): void
-    {
-        $this->stamp(Attachment::create([
-            'document_id' => $document->id,
-            'revision_id' => $revision?->id,
-            'kind' => Attachment::KIND_FILE,
-            'file_path' => $path,
-            'file_name' => $fileName,
-            'file_size' => strlen($contents),
-            'hash' => hash('sha256', $contents),
-        ]), $at);
-    }
-
-    private function stamp(Model $model, Carbon $createdAt, ?Carbon $updatedAt = null): Model
-    {
-        $model->forceFill(['created_at' => $createdAt, 'updated_at' => $updatedAt ?? $createdAt])->saveQuietly();
-
-        return $model;
     }
 
     /**
