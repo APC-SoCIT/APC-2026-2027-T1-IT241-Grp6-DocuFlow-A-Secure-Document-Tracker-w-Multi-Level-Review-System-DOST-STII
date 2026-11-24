@@ -101,19 +101,23 @@ class DocumentDetailTest extends TestCase
 
     public function test_returned_document_shows_final_tat_remarks_and_full_history(): void
     {
+        // Monday to Thursday, so every day here is a working day.
+        $this->travelTo(Carbon::parse('2026-10-05 10:00', 'Asia/Manila'));
         $document = $this->submit();
 
-        $this->travel(2)->days();
+        // Returned two working days later.
+        $this->travelTo(Carbon::parse('2026-10-07 10:00', 'Asia/Manila'));
         $this->act($this->l1, $document, ['action' => 'return', 'remarks' => 'Add the budget table.']);
 
-        $this->travel(1)->days();
+        $this->travelTo(Carbon::parse('2026-10-07 15:00', 'Asia/Manila'));
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link',
             'links' => ['https://docs.google.com/document/d/abc123v2/edit'],
             'change_note' => 'Added the budget table.',
         ])->assertSessionHasNoErrors();
 
-        $this->travel(1)->days();
+        // Returned the next working day: a final TAT of 1.
+        $this->travelTo(Carbon::parse('2026-10-08 10:00', 'Asia/Manila'));
         $this->act($this->l1, $document, ['action' => 'return', 'remarks' => 'Totals are wrong.']);
 
         $this->actingAs($this->source)->get(route('documents.show', $document))
@@ -193,7 +197,7 @@ class DocumentDetailTest extends TestCase
 
         $this->actingAs($this->l1b)->get(route('documents.show', $document))
             ->assertRedirect(route('reviews.index'))
-            ->assertSessionHas('error', "You don't have access to {$document->reference_number}. Only its Document Source and its reviewers can open it.");
+            ->assertSessionHas('error', "You don't have permission to view this document.");
 
         // Not logged in: sent to the login page.
         auth()->logout();

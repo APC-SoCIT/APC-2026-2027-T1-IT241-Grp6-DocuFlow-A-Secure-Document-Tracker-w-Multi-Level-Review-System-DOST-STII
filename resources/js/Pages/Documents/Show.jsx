@@ -124,11 +124,9 @@ export default function Show({
                                     {document.review_level ? `Level ${document.review_level}` : '—'}
                                 </Detail>
                                 <Detail label="Assigned reviewer">{document.assigned_reviewer ?? '—'}</Detail>
-                                {document.review_state && (
-                                    <Detail label="Review state">
-                                        <ReviewState state={document.review_state} />
-                                    </Detail>
-                                )}
+                                <Detail label="Review state">
+                                    {document.review_state ? <ReviewState state={document.review_state} /> : '—'}
+                                </Detail>
                                 <Detail label="TAT">
                                     <Tat
                                         days={document.tat_days}

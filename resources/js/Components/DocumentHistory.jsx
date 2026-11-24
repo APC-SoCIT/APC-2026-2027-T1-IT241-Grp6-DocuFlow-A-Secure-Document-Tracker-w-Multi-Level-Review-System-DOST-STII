@@ -76,7 +76,8 @@ function ReviewEntry({ review: r, view }) {
     );
 }
 
-// Something the system recorded, e.g. the submitter marking changes completed.
+// Something the system recorded: a cancellation (with its reason), a changed
+// reference number, a corrected submission, or changes marked completed.
 function SystemEntry({ record, view }) {
     return (
         <Entry
@@ -93,9 +94,9 @@ function SystemEntry({ record, view }) {
                     facts: [
                         ['Recorded by', 'System'],
                         ['By', record.by],
-                        ['Date', formatDateTime(record.at)],
+                        ['Date', formatDate(record.at)],
                     ],
-                    notes: [['Note', record.note]],
+                    notes: record.noteLabel ? [[record.noteLabel, record.note]] : [],
                 })
             }
         />
@@ -109,10 +110,12 @@ function SystemEntry({ record, view }) {
  */
 export default function DocumentHistory({ document, revisions, reviews, systemRecords = [], originalAttachments, onShowInPreview }) {
     // Reviewers' remarks and system records together, newest first.
+    // Records saved in the same second (e.g. a reference number change and
+    // the corrected submission) keep the order they were saved in.
     const timeline = [
-        ...reviews.map((review) => ({ kind: 'review', at: review.reviewed_at, review })),
-        ...systemRecords.map((record) => ({ kind: 'system', at: record.at, record })),
-    ].sort((a, b) => new Date(b.at) - new Date(a.at));
+        ...reviews.map((review) => ({ kind: 'review', at: review.reviewed_at, order: review.id, review })),
+        ...systemRecords.map((record) => ({ kind: 'system', at: record.at, order: record.id, record })),
+    ].sort((a, b) => new Date(b.at) - new Date(a.at) || b.order - a.order);
 
     // The last opened record stays set while the dialog animates closed.
     const [dialog, setDialog] = useState(null); // see HistoryDialog's `record`

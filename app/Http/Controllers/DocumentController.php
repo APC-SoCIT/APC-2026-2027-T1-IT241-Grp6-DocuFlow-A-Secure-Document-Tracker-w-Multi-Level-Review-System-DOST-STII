@@ -27,10 +27,15 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class DocumentController extends Controller
 {
     /**
-     * Activity log rows the history shows as system records, with their titles.
+     * Activity log rows the history shows as system records. A submission
+     * row only counts when it sent a cancelled document again.
      */
     private const SYSTEM_RECORDS = [
-        AuditLog::CHANGES_MARKED_COMPLETED => 'Changes marked completed by the submitter',
+        AuditLog::SUBMISSION_CANCELLED,
+        AuditLog::REFERENCE_NUMBER_CHANGED,
+        AuditLog::DOCUMENT_SUBMITTED,
+        AuditLog::DOCUMENT_RESUBMITTED,
+        AuditLog::CHANGES_MARKED_COMPLETED,
     ];
 
     public function __construct(
@@ -279,7 +284,7 @@ class DocumentController extends Controller
     {
         $user = $request->user();
         if (! $document->isVisibleTo($user)) {
-            $this->deny("You don't have access to {$document->reference_number}. Only its Document Source and its reviewers can open it.");
+            $this->deny("You don't have permission to view this document.");
         }
 
         if ($document->status === Document::STATUS_CANCELLED && $document->submitted_by === $user->id) {
@@ -403,9 +408,12 @@ class DocumentController extends Controller
         $reviews = $document->reviews()->with(['reviewer:id,name', 'revision:id,revision_number'])->orderBy('id')->get();
         $systemRecords = AuditLog::with('user:id,name')
             ->where('document_id', $document->id)
-            ->whereIn('action', array_keys(self::SYSTEM_RECORDS))
+            ->whereIn('action', self::SYSTEM_RECORDS)
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->map(fn (AuditLog $record) => $this->systemRecord($record))
+            ->filter()
+            ->values();
 
         return [
             'revisions' => $revisions->map(fn ($revision) => [
@@ -426,14 +434,49 @@ class DocumentController extends Controller
                 'tat_days' => $review->tat_days,
                 'remarks' => $review->remarks,
             ])->all(),
-            'systemRecords' => $systemRecords->map(fn (AuditLog $record) => [
-                'id' => $record->id,
-                'action' => $record->action,
-                'title' => self::SYSTEM_RECORDS[$record->action],
-                'by' => $record->user?->name,
-                'at' => $record->created_at,
-                'note' => $record->details['note'] ?? null,
-            ])->all(),
+            'systemRecords' => $systemRecords->all(),
+        ];
+    }
+
+    /**
+     * One activity log row as a "System" entry in the history: a title and,
+     * when there is one, a note (with what that note is: a reason, a note,
+     * or the old and new reference numbers). Null for a row the history
+     * doesn't show (an ordinary submission).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function systemRecord(AuditLog $record): ?array
+    {
+        $details = $record->details ?? [];
+        [$title, $noteLabel, $note] = match ($record->action) {
+            AuditLog::SUBMISSION_CANCELLED => [
+                ($details['cancelled_from'] ?? null) === Document::CANCELLED_FROM_RESUBMISSION
+                    ? 'Resubmission cancelled by the submitter'
+                    : 'Submission cancelled by the submitter',
+                'Reason',
+                $details['reason'] ?? null,
+            ],
+            AuditLog::REFERENCE_NUMBER_CHANGED => [
+                'Reference number changed',
+                'Reference number',
+                isset($details['old'], $details['new']) ? "{$details['old']} → {$details['new']}" : null,
+            ],
+            AuditLog::DOCUMENT_SUBMITTED, AuditLog::DOCUMENT_RESUBMITTED => empty($details['after_cancelling'])
+                ? [null, null, null]
+                : ['Corrected and submitted again', null, null],
+            AuditLog::CHANGES_MARKED_COMPLETED => ['Changes marked completed by the submitter', 'Note', $details['note'] ?? null],
+            default => [null, null, null],
+        };
+
+        return $title === null ? null : [
+            'id' => $record->id,
+            'action' => $record->action,
+            'title' => $title,
+            'by' => $record->user?->name,
+            'at' => $record->created_at,
+            'noteLabel' => $noteLabel,
+            'note' => $note,
         ];
     }
 
