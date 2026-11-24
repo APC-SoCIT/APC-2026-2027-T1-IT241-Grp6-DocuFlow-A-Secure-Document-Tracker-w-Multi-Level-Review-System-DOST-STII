@@ -6,7 +6,7 @@ import { Checkbox } from '@/Components/ui/checkbox';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import GuestLayout from '@/Layouts/GuestLayout';
-import { Head, useForm } from '@inertiajs/react';
+import { Head, Link, useForm } from '@inertiajs/react';
 import { Loader2Icon } from 'lucide-react';
 
 export default function Login({ status }) {
@@ -87,6 +87,17 @@ export default function Login({ status }) {
                             {processing ? 'Logging in…' : 'Log in'}
                         </Button>
                     </form>
+
+                    <p className="mt-5 border-t pt-4 text-xs leading-relaxed text-muted-foreground">
+                        DocuFlow keeps your name, email address, profile photo, and the documents and remarks you
+                        submit to track document reviews for DOST-STII.{' '}
+                        <Link
+                            href={route('privacy')}
+                            className="font-medium text-foreground underline underline-offset-4 hover:no-underline"
+                        >
+                            Privacy Notice
+                        </Link>
+                    </p>
                 </CardContent>
             </Card>
         </GuestLayout>

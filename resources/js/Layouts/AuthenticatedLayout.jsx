@@ -1,6 +1,16 @@
 import GlobalSearch from '@/Components/GlobalSearch';
 import NotificationsBell from '@/Components/NotificationsBell';
 import { Alert, AlertDescription } from '@/Components/ui/alert';
+import {
+    AlertDialog,
+    AlertDialogAction,
+    AlertDialogCancel,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogFooter,
+    AlertDialogHeader,
+    AlertDialogTitle,
+} from '@/Components/ui/alert-dialog';
 import { Avatar, AvatarFallback } from '@/Components/ui/avatar';
 import { Button } from '@/Components/ui/button';
 import {
@@ -45,6 +55,7 @@ import {
     OctagonXIcon,
     PanelLeftCloseIcon,
     PanelLeftOpenIcon,
+    UserIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -81,6 +92,7 @@ function initials(name) {
 
 function AppSidebar({ user, navigation }) {
     const { open, isMobile, toggleSidebar } = useSidebar();
+    const [confirmingLogOut, setConfirmingLogOut] = useState(false);
 
     return (
         <Sidebar collapsible="icon">
@@ -173,15 +185,38 @@ function AppSidebar({ user, navigation }) {
                                     </div>
                                 </DropdownMenuLabel>
                                 <DropdownMenuSeparator />
+                                <DropdownMenuItem className="gap-2.5 px-2 py-1.5" asChild>
+                                    <Link href={route('profile')}>
+                                        <UserIcon aria-hidden="true" />
+                                        View Profile
+                                    </Link>
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                     className="gap-2.5 px-2 py-1.5"
-                                    onSelect={() => router.post(route('logout'))}
+                                    onSelect={() => setConfirmingLogOut(true)}
                                 >
                                     <LogOutIcon aria-hidden="true" />
-                                    Log out
+                                    Log Out
                                 </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
+
+                        <AlertDialog open={confirmingLogOut} onOpenChange={setConfirmingLogOut}>
+                            <AlertDialogContent>
+                                <AlertDialogHeader>
+                                    <AlertDialogTitle>Are you sure you want to log out?</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                        You'll need to log in again to use DocuFlow.
+                                    </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                    <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                    <AlertDialogAction onClick={() => router.post(route('logout'))}>
+                                        Log Out
+                                    </AlertDialogAction>
+                                </AlertDialogFooter>
+                            </AlertDialogContent>
+                        </AlertDialog>
                     </SidebarMenuItem>
 
                     {/* Desktop only: on phones the sidebar is a slide-over menu. */}

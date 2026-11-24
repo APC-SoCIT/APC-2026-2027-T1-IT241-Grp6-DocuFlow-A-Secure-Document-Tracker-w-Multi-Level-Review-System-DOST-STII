@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SubmissionController;
 use Illuminate\Http\Request;
@@ -9,6 +10,9 @@ use Illuminate\Support\Facades\Route;
 
 // Guests are sent to login by the auth middleware; signed-in users to their home screen.
 Route::redirect('/', '/dashboard');
+
+// The privacy notice, linked from the login page: open to everyone.
+Route::inertia('/privacy', 'Privacy')->name('privacy');
 
 // Login lands here; send each role to its home screen.
 Route::get('/dashboard', function (Request $request) {
@@ -44,6 +48,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('documents.cancelled.edit');
     Route::post('/documents/{document}/edit-cancelled', [SubmissionController::class, 'updateCancelled'])
         ->name('documents.cancelled.update');
+    Route::get('/profile', [ProfileController::class, 'show'])
+        ->name('profile');
     Route::get('/review-queue', [DocumentController::class, 'reviewQueue'])
         ->name('reviews.index');
     Route::get('/all-documents', [DocumentController::class, 'all'])

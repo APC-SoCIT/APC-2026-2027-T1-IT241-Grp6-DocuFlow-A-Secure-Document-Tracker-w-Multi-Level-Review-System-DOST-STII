@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\NoticeExpiredSession;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\AuditLog;
 use App\Services\AuditService;
@@ -34,6 +35,7 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerate();
 
         $audit->record(AuditLog::LOGIN, $request->user());
+        NoticeExpiredSession::rememberSignIn($request->user());
 
         return redirect()->intended(route('dashboard', absolute: false));
     }
@@ -44,6 +46,7 @@ class AuthenticatedSessionController extends Controller
     public function destroy(Request $request, AuditService $audit): RedirectResponse
     {
         $audit->record(AuditLog::LOGOUT, $request->user());
+        NoticeExpiredSession::forgetSignIn();
 
         Auth::guard('web')->logout();
 

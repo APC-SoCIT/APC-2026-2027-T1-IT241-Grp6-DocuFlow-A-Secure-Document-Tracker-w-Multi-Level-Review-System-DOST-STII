@@ -1,6 +1,8 @@
+import { cn } from '@/lib/utils';
 import { FileTextIcon } from 'lucide-react';
 
-export default function GuestLayout({ children }) {
+// `wide` for reading pages (the privacy notice) rather than a small form.
+export default function GuestLayout({ children, wide = false }) {
     return (
         <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-muted px-4 py-12">
             <div className="flex items-center gap-2">
@@ -10,7 +12,7 @@ export default function GuestLayout({ children }) {
                 <span className="font-heading text-xl font-semibold">DocuFlow</span>
             </div>
 
-            <div className="w-full max-w-sm">{children}</div>
+            <div className={cn('w-full', wide ? 'max-w-2xl' : 'max-w-sm')}>{children}</div>
         </div>
     );
 }
