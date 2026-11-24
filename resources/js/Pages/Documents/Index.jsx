@@ -3,7 +3,6 @@ import SummaryCards from '@/Components/SummaryCards';
 import { Button } from '@/Components/ui/button';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDate } from '@/lib/format';
-import { ROLE_FILTER_LABELS } from '@/lib/status';
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { XIcon } from 'lucide-react';
 
@@ -13,7 +12,6 @@ function ActiveFilters({ filters, statusOptions }) {
     const chips = [
         filters.search && { key: 'search', label: `“${filters.search}”` },
         filters.status && { key: 'status', label: statusOptions[filters.status] },
-        filters.role && { key: 'role', label: ROLE_FILTER_LABELS[filters.role] },
         filters.from && { key: 'from', label: `From ${formatDate(filters.from)}` },
         filters.to && { key: 'to', label: `To ${formatDate(filters.to)}` },
     ].filter(Boolean);

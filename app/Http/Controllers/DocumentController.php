@@ -68,42 +68,41 @@ class DocumentController extends Controller
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
             'filters' => (object) $filters,
             'statusOptions' => Document::STATUS_LABELS,
-            'canFilterByRole' => $this->canFilterByRole($user),
         ]);
     }
 
     /**
-     * Quick results for the search box in the header: the same filters and
-     * access rules as My documents, newest first, a handful at a time.
+     * Quick results for the search box in the header, within what this
+     * account can see (the Division Chief: documents that reached Level 3;
+     * the Super Admin: everything), newest first, a handful at a time. With
+     * nothing typed or picked, the account's recent documents instead.
      */
     public function search(Request $request): JsonResponse
     {
         $user = $request->user();
+        $filters = $this->filtersFrom($request);
 
-        $documents = $this->filteredDocuments($user, $this->filtersFrom($request))
-            ->latest('submitted_at')
-            ->limit(6)
-            ->get();
+        if ($filters === []) {
+            ['title' => $title, 'documents' => $documents] = $this->dashboard->recentDocuments($user);
+        } else {
+            $title = 'Documents';
+            $documents = $this->filteredDocuments($user, $filters)->latest('submitted_at')->limit(6)->get();
+        }
 
         return response()->json([
+            'title' => $title,
             'documents' => $documents->map(fn (Document $d) => [
                 'id' => $d->id,
                 'reference_number' => $d->reference_number,
                 'document_type' => $d->typeLabel(),
                 'status' => $d->status,
                 'submitted_at' => $d->submitted_at,
-            ]),
+            ])->values(),
         ]);
     }
 
-    private function canFilterByRole(User $user): bool
-    {
-        return in_array($user->role, [User::ROLE_L1, User::ROLE_L2], true);
-    }
-
     /**
-     * The list filters from the query string, without empty values. The role
-     * filter only applies to L1 and L2.
+     * The list filters from the query string, without empty values.
      *
      * @return array<string, string>
      */
@@ -114,19 +113,15 @@ class DocumentController extends Controller
             'status' => ['nullable', Rule::in(array_keys(Document::STATUS_LABELS))],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'role' => ['nullable', Rule::in(['submitted', 'assigned'])],
         ]);
-        if (! $this->canFilterByRole($request->user())) {
-            unset($filters['role']);
-        }
 
         return array_filter($filters, fn ($value) => $value !== null && $value !== '');
     }
 
     /**
      * Documents this account may see (or, with $mineOnly, only its own: My
-     * documents), narrowed by the filters. Search looks at the reference
-     * number and the document type (including a typed "Other").
+     * documents), narrowed by the filters (see Document::scopeMatching for
+     * what a search term matches).
      *
      * @param  array<string, string>  $filters
      */
@@ -134,20 +129,13 @@ class DocumentController extends Controller
     {
         return Document::query()
             ->when($mineOnly, fn (Builder $q) => $q->mine($user), fn (Builder $q) => $q->visibleTo($user))
-            ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->where(fn (Builder $q) => $q
-                ->where('reference_number', 'like', "%{$search}%")
-                ->orWhere('document_type', 'like', "%{$search}%")
-                ->orWhere('document_type_other', 'like', "%{$search}%")))
+            ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->matching($search))
             ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
             // Date Submitted range, whole days in Philippine time.
             ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q
                 ->where('submitted_at', '>=', Carbon::parse($from, 'Asia/Manila')->startOfDay()->utc()))
             ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q
-                ->where('submitted_at', '<=', Carbon::parse($to, 'Asia/Manila')->endOfDay()->utc()))
-            ->when(($filters['role'] ?? null) === 'submitted', fn (Builder $q) => $q->where('submitted_by', $user->id))
-            ->when(($filters['role'] ?? null) === 'assigned', fn (Builder $q) => $q->where(fn (Builder $q) => $q
-                ->where('assigned_reviewer_id', $user->id)
-                ->orWhere(fn (Builder $q) => $q->reviewedBy($user))));
+                ->where('submitted_at', '<=', Carbon::parse($to, 'Asia/Manila')->endOfDay()->utc()));
     }
 
     /**
@@ -202,7 +190,6 @@ class DocumentController extends Controller
             'summary' => $this->dashboard->allDocuments($user, $matching),
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
             'filters' => (object) $filters,
-            'canFilterByStatus' => $user->isSuperAdmin(),
             'statusOptions' => Document::STATUS_LABELS,
             'typeOptions' => Document::TYPES,
             'monthOptions' => $this->monthOptions(),
@@ -211,22 +198,21 @@ class DocumentController extends Controller
 
     /**
      * All Documents' filters: Date Submitted range or a month (YYYY-MM),
-     * document type, and (Super Admin) status. A month replaces the range.
+     * document type, status, and a search term (from the search box). A
+     * month replaces the range.
      *
      * @return array<string, string>
      */
     private function allDocumentsFiltersFrom(Request $request): array
     {
         $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
             'month' => ['nullable', 'date_format:Y-m'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
             'type' => ['nullable', Rule::in(Document::TYPES)],
             'status' => ['nullable', Rule::in(array_keys(Document::STATUS_LABELS))],
         ]);
-        if (! $request->user()->isSuperAdmin()) {
-            unset($filters['status']);
-        }
         if (! empty($filters['month'])) {
             unset($filters['from'], $filters['to']);
         }
@@ -252,6 +238,7 @@ class DocumentController extends Controller
             // Date Submitted, whole days in Philippine time.
             ->when($from, fn (Builder $q) => $q->where('submitted_at', '>=', $from->copy()->utc()))
             ->when($to, fn (Builder $q) => $q->where('submitted_at', '<=', $to->copy()->utc()))
+            ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->matching($search))
             ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('document_type', $type))
             ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status));
     }

@@ -151,6 +151,39 @@ class DashboardService
     }
 
     /**
+     * The search panel's list before anything is typed: a Document Source's
+     * latest submissions, a reviewer's latest reviewed documents (most
+     * recently reviewed first), or the Super Admin's latest submissions in
+     * DocuFlow.
+     *
+     * @return array{title: string, documents: \Illuminate\Support\Collection<int, Document>}
+     */
+    public function recentDocuments(User $user, int $limit = 6): array
+    {
+        if ($user->isReviewer()) {
+            // Each review is of the original (document_id) or of a revision.
+            $documentIds = Review::where('reviewer_id', $user->id)
+                ->with('revision:id,document_id')
+                ->orderByDesc('id')
+                ->limit($limit * 5)
+                ->get()
+                ->map(fn (Review $review) => $review->document_id ?? $review->revision?->document_id)
+                ->filter()
+                ->unique()
+                ->take($limit)
+                ->values();
+            $documents = Document::whereKey($documentIds)->get()->sortBy(fn (Document $d) => $documentIds->search($d->id))->values();
+
+            return ['title' => 'Recently reviewed', 'documents' => $documents];
+        }
+
+        return [
+            'title' => $user->isSuperAdmin() ? 'Recently submitted in DocuFlow' : 'Recently submitted',
+            'documents' => Document::visibleTo($user)->latest('submitted_at')->limit($limit)->get(),
+        ];
+    }
+
+    /**
      * One item per status, zeros included.
      *
      * @return list<array<string, mixed>>

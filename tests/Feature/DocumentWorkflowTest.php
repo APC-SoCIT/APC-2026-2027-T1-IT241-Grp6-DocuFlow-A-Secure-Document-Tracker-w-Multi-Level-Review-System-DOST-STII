@@ -213,7 +213,7 @@ class DocumentWorkflowTest extends TestCase
 
         // A reviewer whose only review is of a revision can still find and open it.
         $this->act($this->l2, $document, ['action' => 'return', 'remarks' => 'Needs a signature.']);
-        $this->actingAs($this->l2)->get(route('documents.index', ['role' => 'assigned']))
+        $this->actingAs($this->l2)->get(route('documents.index'))
             ->assertInertia(fn ($page) => $page->has('documents', 1)->where('documents.0.id', $document->id));
 
         // Every review is still found through the document; the page shows the latest submission.

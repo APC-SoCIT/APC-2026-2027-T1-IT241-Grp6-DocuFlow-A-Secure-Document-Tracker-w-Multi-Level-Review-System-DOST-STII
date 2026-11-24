@@ -126,6 +126,22 @@ class Document extends Model
     }
 
     /**
+     * Search: the reference number, the document type (including a typed
+     * "Other"), the description, or the submitter's name.
+     */
+    public function scopeMatching(Builder $query, string $term): void
+    {
+        $like = "%{$term}%";
+
+        $query->where(fn (Builder $q) => $q
+            ->where('reference_number', 'like', $like)
+            ->orWhere('document_type', 'like', $like)
+            ->orWhere('document_type_other', 'like', $like)
+            ->orWhere('description', 'like', $like)
+            ->orWhereHas('submitter', fn (Builder $s) => $s->where('name', 'like', $like)));
+    }
+
+    /**
      * "My documents": submitted by this account, assigned to it now, or
      * reviewed by it.
      */

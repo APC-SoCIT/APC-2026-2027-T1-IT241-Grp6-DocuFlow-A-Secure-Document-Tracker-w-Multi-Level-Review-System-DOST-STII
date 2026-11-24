@@ -3,16 +3,28 @@ import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Skeleton } from '@/Components/ui/skeleton';
 import { formatDate } from '@/lib/format';
-import { ROLE_FILTER_LABELS, STATUS_LABELS } from '@/lib/status';
+import { STATUS_LABELS } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { SearchIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const EMPTY = { search: '', status: '', role: '', from: '', to: '' };
+const EMPTY = { search: '', status: '', from: '', to: '' };
 const RECENT_KEY = 'docuflow.recentSearches';
-const LIST_COMPONENT = 'Documents/Index';
+
+// Where "See all results" goes: the list that matches what the account can
+// find. The Division Chief and the Super Admin search All Documents.
+function listFor(role) {
+    return ['l3', 'super_admin'].includes(role)
+        ? { route: 'documents.all', component: 'Documents/All' }
+        : { route: 'documents.index', component: 'Documents/Index' };
+}
+
+// Only the search box's own fields, from a list page's filters.
+function ownFields(filters) {
+    return Object.fromEntries(Object.keys(EMPTY).filter((key) => filters?.[key]).map((key) => [key, filters[key]]));
+}
 
 function readRecent() {
     try {
@@ -64,19 +76,23 @@ function FilterRow({ label, children }) {
 }
 
 /**
- * Search box in the header, on every page. The panel under it holds the
- * filters (status, role for L1/L2, Date Submitted), quick results and recent
- * searches. Enter or "See all results" opens My documents with the filters.
- * On My documents itself, changes apply to the list right away.
+ * Search box in the header, on every page. It finds documents by reference
+ * number, type, description or submitter, within what the account can see.
+ * The panel under it holds the filters (status, Date Submitted), quick
+ * results (before anything is typed: the account's recent documents) and
+ * recent searches. Enter or "See all results" opens the list with the
+ * filters: My documents, or All Documents for the Division Chief and the
+ * Super Admin. On that list itself, changes apply right away.
  */
 export default function GlobalSearch() {
     const { component, props } = usePage();
-    const onList = component === LIST_COMPONENT;
-    const canFilterByRole = ['l1', 'l2'].includes(props.auth.user.role);
+    const list = listFor(props.auth.user.role);
+    const onList = component === list.component;
 
-    const [values, setValues] = useState(() => ({ ...EMPTY, ...(onList ? props.filters : {}) }));
+    const [values, setValues] = useState(() => ({ ...EMPTY, ...(onList ? ownFields(props.filters) : {}) }));
     const [open, setOpen] = useState(false);
     const [results, setResults] = useState(null);
+    const [resultsTitle, setResultsTitle] = useState('');
     const [recent, setRecent] = useState([]);
     const rootRef = useRef(null);
     const inputRef = useRef(null);
@@ -86,20 +102,26 @@ export default function GlobalSearch() {
     const listFilters = onList ? JSON.stringify(props.filters) : null;
     useEffect(() => {
         if (listFilters !== null) {
-            setValues({ ...EMPTY, ...JSON.parse(listFilters) });
+            setValues({ ...EMPTY, ...ownFields(JSON.parse(listFilters)) });
         }
     }, [listFilters]);
 
     const hasFilters = Object.entries(values).some(([key, v]) => key !== 'search' && v !== '');
 
+    // On All Documents, its own filters (month, type) stay; a date range
+    // replaces a month.
+    const pageFilters = onList ? props.filters : null;
     const applyToList = useCallback((next, { remember = false } = {}) => {
         if (remember) rememberSearch(next.search.trim());
-        router.get(route('documents.index'), params(next), {
+        const kept = { ...(pageFilters ?? {}) };
+        Object.keys(EMPTY).forEach((key) => delete kept[key]);
+        if (next.from || next.to) delete kept.month;
+        router.get(route(list.route), params({ ...kept, ...next }), {
             preserveState: true,
             preserveScroll: onList,
             replace: onList,
         });
-    }, [onList]);
+    }, [onList, list.route, pageFilters]);
 
     function update(field, value) {
         const next = { ...values, [field]: values[field] === value ? '' : value };
@@ -144,7 +166,11 @@ export default function GlobalSearch() {
         const timer = setTimeout(() => {
             axios
                 .get(route('documents.search'), { params: params(values) })
-                .then(({ data }) => id === requestId.current && setResults(data.documents))
+                .then(({ data }) => {
+                    if (id !== requestId.current) return;
+                    setResults(data.documents);
+                    setResultsTitle(data.title);
+                })
                 .catch(() => id === requestId.current && setResults([]));
         }, 200);
         return () => clearTimeout(timer);
@@ -176,7 +202,6 @@ export default function GlobalSearch() {
     }, []);
 
     const query = values.search.trim();
-    const resultsTitle = query || hasFilters ? 'Documents' : 'Recently submitted';
 
     return (
         <div ref={rootRef} className="relative min-w-0 flex-1">
@@ -191,7 +216,7 @@ export default function GlobalSearch() {
                 aria-expanded={open}
                 aria-controls="global-search-panel"
                 aria-label="Search documents"
-                placeholder="Search by reference number or type"
+                placeholder="Search by reference number, type, description or submitter"
                 value={values.search}
                 onFocus={() => setOpen(true)}
                 onChange={(e) => {
@@ -236,23 +261,6 @@ export default function GlobalSearch() {
                                 </FilterChip>
                             ))}
                         </FilterRow>
-
-                        {canFilterByRole && (
-                            <FilterRow label="Role">
-                                <FilterChip active={!values.role} onClick={() => setField('role', '')}>
-                                    All my documents
-                                </FilterChip>
-                                {Object.entries(ROLE_FILTER_LABELS).map(([value, label]) => (
-                                    <FilterChip
-                                        key={value}
-                                        active={values.role === value}
-                                        onClick={() => update('role', value)}
-                                    >
-                                        {label}
-                                    </FilterChip>
-                                ))}
-                            </FilterRow>
-                        )}
 
                         <FilterRow label="Date Submitted">
                             <Input

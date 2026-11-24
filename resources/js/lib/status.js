@@ -16,8 +16,3 @@ export const ROLE_LABELS = {
     l3: 'Division Chief (L3)',
     super_admin: 'Super Admin',
 };
-
-export const ROLE_FILTER_LABELS = {
-    submitted: 'Submitted by me',
-    assigned: 'Assigned to me',
-};

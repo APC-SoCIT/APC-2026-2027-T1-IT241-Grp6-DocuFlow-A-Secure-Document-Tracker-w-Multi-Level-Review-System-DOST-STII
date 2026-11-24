@@ -280,9 +280,7 @@ class AccessAndDashboardTest extends TestCase
         $this->assertSame(1, $this->summaryValue($all, 'type', 'Report'), 'approved Reports');
         $this->assertSame(1, $this->summaryValue($all, 'type', 'Memo'), 'approved Memos');
         $this->assertSame(0, $this->summaryValue($all, 'overdue'));
-        $all->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('monthOptions.2026-10', 'October 2026')
-            ->where('canFilterByStatus', false));
+        $all->assertInertia(fn (AssertableInertia $page) => $page->where('monthOptions.2026-10', 'October 2026'));
 
         // A month preset.
         $october = $this->actingAs($this->l3)->get(route('documents.all', ['month' => '2026-10']));
@@ -305,7 +303,7 @@ class AccessAndDashboardTest extends TestCase
         $this->assertSame(2, $this->summaryValue($approved, 'total'));
         $this->assertSame(1, $this->summaryValue($approved, 'type', 'Memo'));
         $this->assertCount(2, $this->listed($approved));
-        // The status filter is ignored for the L3.
-        $this->assertSame(3, $this->summaryValue($this->actingAs($this->l3)->get(route('documents.all', ['status' => Document::STATUS_APPROVED])), 'total'));
+        // The L3 can filter by status too.
+        $this->assertSame(2, $this->summaryValue($this->actingAs($this->l3)->get(route('documents.all', ['status' => Document::STATUS_APPROVED])), 'total'));
     }
 }

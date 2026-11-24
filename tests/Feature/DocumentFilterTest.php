@@ -128,23 +128,21 @@ class DocumentFilterTest extends TestCase
         $this->assertSame([], $this->refs($this->source, ['status' => Document::STATUS_RETURNED, 'to' => now('Asia/Manila')->subDays(5)->toDateString()]));
     }
 
-    public function test_role_filter_for_l1_and_l2(): void
+    public function test_an_l1_lists_what_they_submitted_and_what_is_assigned_to_them(): void
     {
         $bySofia = $this->submit('Memo', $this->l1, $this->l2);    // Sofia submitted it
         $toSofia = $this->submit('Report');                             // assigned to Sofia
 
-        $this->assertSame([$bySofia->reference_number], $this->refs($this->l1, ['role' => 'submitted']));
-        $this->assertSame([$toSofia->reference_number], $this->refs($this->l1, ['role' => 'assigned']));
         $this->assertEqualsCanonicalizing(
             [$bySofia->reference_number, $toSofia->reference_number],
             $this->refs($this->l1),
         );
 
-        // Only L1 and L2 get the role filter; others ignore it.
-        $this->actingAs($this->l1)->get(route('documents.index'))
-            ->assertInertia(fn ($page) => $page->where('canFilterByRole', true));
-        $this->actingAs($this->source)->get(route('documents.index', ['role' => 'assigned']))
-            ->assertInertia(fn ($page) => $page->where('canFilterByRole', false)->has('documents', 1));
+        // There is no "Submitted by me / Assigned to me" filter any more.
+        $this->assertEqualsCanonicalizing(
+            [$bySofia->reference_number, $toSofia->reference_number],
+            $this->refs($this->l1, ['role' => 'submitted']),
+        );
     }
 
     public function test_filters_are_returned_to_the_page_and_clear_resets_them(): void

@@ -7,6 +7,7 @@ import { Label } from '@/Components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, usePage } from '@inertiajs/react';
+import { XIcon } from 'lucide-react';
 
 // shadcn's Select can't hold an empty value, so "any" stands for no filter.
 const ANY = 'any';
@@ -38,9 +39,10 @@ function FilterSelect({ id, label, value, onChange, anyLabel, options }) {
 
 /**
  * Filters, applied as they change: a month or a Date Submitted range (one
- * replaces the other), the document type and, for the Super Admin, the status.
+ * replaces the other), the document type and the status. A search term from
+ * the search box shows as a chip.
  */
-function Filters({ filters, canFilterByStatus, statusOptions, typeOptions, monthOptions }) {
+function Filters({ filters, statusOptions, typeOptions, monthOptions }) {
     const apply = (next) => {
         const cleaned = Object.fromEntries(Object.entries(next).filter(([, value]) => value));
         router.get(route('documents.all'), cleaned, { preserveState: true, preserveScroll: true, replace: true });
@@ -90,17 +92,28 @@ function Filters({ filters, canFilterByStatus, statusOptions, typeOptions, month
                     options={Object.fromEntries(typeOptions.map((type) => [type, type]))}
                 />
             </div>
-            {canFilterByStatus && (
-                <div className="w-52">
-                    <FilterSelect
-                        id="filter-status"
-                        label="Status"
-                        value={filters.status}
-                        onChange={(value) => set('status', value)}
-                        anyLabel="All statuses"
-                        options={statusOptions}
-                    />
-                </div>
+            <div className="w-52">
+                <FilterSelect
+                    id="filter-status"
+                    label="Status"
+                    value={filters.status}
+                    onChange={(value) => set('status', value)}
+                    anyLabel="All statuses"
+                    options={statusOptions}
+                />
+            </div>
+            {filters.search && (
+                <span className="inline-flex h-9 items-center gap-1 rounded-full border bg-background pr-1 pl-3 text-xs font-medium">
+                    “{filters.search}”
+                    <button
+                        type="button"
+                        aria-label={`Remove search ${filters.search}`}
+                        onClick={() => set('search', '')}
+                        className="flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                        <XIcon aria-hidden="true" className="size-3" />
+                    </button>
+                </span>
             )}
             {filtering && (
                 <Button variant="outline" onClick={() => apply({})}>
@@ -116,7 +129,7 @@ function Filters({ filters, canFilterByStatus, statusOptions, typeOptions, month
  * the documents that reached Level 3. Super Admin: counts and the list of
  * every document.
  */
-export default function All({ summary, documents, filters, canFilterByStatus, statusOptions, typeOptions, monthOptions }) {
+export default function All({ summary, documents, filters, statusOptions, typeOptions, monthOptions }) {
     const { auth } = usePage().props;
     const filtering = Object.keys(filters).length > 0;
     const isDivisionChief = auth.user.role === 'l3';
@@ -128,7 +141,6 @@ export default function All({ summary, documents, filters, canFilterByStatus, st
             <div className="space-y-6">
                 <Filters
                     filters={filters}
-                    canFilterByStatus={canFilterByStatus}
                     statusOptions={statusOptions}
                     typeOptions={typeOptions}
                     monthOptions={monthOptions}
