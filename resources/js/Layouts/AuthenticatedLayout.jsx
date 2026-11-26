@@ -247,7 +247,8 @@ function AppSidebar({ user, navigation }) {
 /**
  * App shell: collapsible sidebar (state remembered across the app), a top
  * bar with the global search and notifications in the middle, and a page
- * header: the Back button and the page's actions on top, the title below.
+ * header: the Back button and the page's actions on top, the title below
+ * (pages without Back show their actions on the title row instead).
  * Both bars stay fixed while the page scrolls; their combined height is
  * published as the CSS variable --header-offset for sticky page content. Flash messages: success as a toast, blocked
  * actions as an alert above the page.
@@ -314,8 +315,9 @@ export default function AuthenticatedLayout({ title, description, actions, back,
 
                     <header ref={headerRef} className="sticky top-14 z-20 border-b bg-background">
                         <div className="mx-auto w-full max-w-[1600px] space-y-2 px-4 py-3 md:px-6">
-                            {/* Buttons on top: Back on the left, the page's actions on the right. */}
-                            {(back || actions) && (
+                            {/* Buttons on top: Back on the left, the page's actions on the right.
+                                Top-level pages have no Back, so their actions sit on the title row. */}
+                            {back && (
                                 <div className="flex min-h-9 flex-wrap items-center gap-2">
                                     {back && (
                                         <Button
@@ -332,11 +334,14 @@ export default function AuthenticatedLayout({ title, description, actions, back,
                                 </div>
                             )}
                             {/* The title below. */}
-                            <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex min-h-9 min-w-0 items-center gap-3">
                                 <h1 className="min-w-0 truncate font-heading text-xl font-semibold tracking-tight">
                                     {title}
                                 </h1>
                                 {description && <div className="flex items-center gap-2">{description}</div>}
+                                {!back && actions && (
+                                    <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
+                                )}
                             </div>
                         </div>
                     </header>
