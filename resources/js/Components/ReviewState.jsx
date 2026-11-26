@@ -2,10 +2,10 @@ import { Badge } from '@/Components/ui/badge';
 import { cn } from '@/lib/utils';
 
 // Story #27: New = assigned, not opened yet; Ongoing = opened, no action yet.
-// Light tints (app.css custom section) with a small dot, as they have no icon.
+// Both stay neutral so they don't compete with the status badge.
 const STATES = {
-    new: { label: 'New', className: 'bg-review-new-bg text-review-new' },
-    ongoing: { label: 'Ongoing', className: 'bg-review-ongoing-bg text-review-ongoing' },
+    new: { label: 'New', variant: 'outline' },
+    ongoing: { label: 'Ongoing', variant: 'secondary' },
 };
 
 export default function ReviewState({ state, className }) {
@@ -15,8 +15,7 @@ export default function ReviewState({ state, className }) {
     }
 
     return (
-        <Badge className={cn('font-medium', config.className, className)}>
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-current" />
+        <Badge variant={config.variant} className={cn('font-semibold', className)}>
             {config.label}
         </Badge>
     );

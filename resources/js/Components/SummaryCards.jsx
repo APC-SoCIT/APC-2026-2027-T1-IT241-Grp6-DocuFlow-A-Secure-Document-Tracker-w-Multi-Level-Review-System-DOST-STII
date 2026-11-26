@@ -19,8 +19,7 @@ import {
 const PENDING = { icon: ClockIcon, tone: 'bg-status-pending-bg text-status-pending' };
 const RETURNED = { icon: Undo2Icon, tone: 'bg-status-returned-bg text-status-returned' };
 const APPROVED = { icon: CircleCheckIcon, tone: 'bg-status-approved-bg text-status-approved' };
-// White, so the box still shows on the light gray tile.
-const NEUTRAL = 'bg-background text-muted-foreground';
+const NEUTRAL = 'bg-muted text-muted-foreground';
 
 // Icon and icon color per summary item (the key comes from the server). The
 // status colors stay on the icon; the numbers are always plain ink.
@@ -58,7 +57,7 @@ function Tile({ item }) {
     const empty = item.value === null || item.value === undefined;
 
     return (
-        <Card className="gap-0 rounded-[10px] bg-surface-subtle px-4 py-3.5 shadow-none ring-0">
+        <Card className="gap-0 px-4 py-3.5">
             <div className="flex items-start justify-between gap-2">
                 <span className="text-[13px] leading-snug text-muted-foreground">{item.label}</span>
                 <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-md', look.tone)}>
@@ -86,8 +85,15 @@ export default function SummaryCards({ groups }) {
             {groups.map((group, index) => (
                 <section key={group.title ?? index} aria-label={group.title ?? 'Summary'} className="space-y-2">
                     {group.title && <h2 className="text-xs font-medium text-muted-foreground">{group.title}</h2>}
-                    {/* Four across on desktop, so no tile sits alone on a row. */}
-                    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    {/* More than six tiles: two even rows of four instead of a lone tile on a second row. */}
+                    <div
+                        className={cn(
+                            'grid gap-3',
+                            group.items.length > 6
+                                ? 'grid-cols-2 lg:grid-cols-4'
+                                : 'grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]',
+                        )}
+                    >
                         {group.items.map((item) => (
                             <Tile key={`${item.key}-${item.label}`} item={item} />
                         ))}

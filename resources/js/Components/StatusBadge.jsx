@@ -43,7 +43,7 @@ export default function StatusBadge({ status, className }) {
     const Icon = config.icon;
 
     return (
-        <Badge className={cn('font-medium', config.className, className)}>
+        <Badge className={cn('font-semibold', config.className, className)}>
             <Icon data-icon="inline-start" aria-hidden="true" />
             {config.label}
         </Badge>

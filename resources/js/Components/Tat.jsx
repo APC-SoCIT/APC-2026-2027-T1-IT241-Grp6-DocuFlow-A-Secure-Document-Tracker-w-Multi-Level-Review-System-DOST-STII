@@ -18,7 +18,7 @@ export default function Tat({ days, isFinal, isOverdue, className }) {
             </span>
             {isFinal && <span className="text-muted-foreground">(final)</span>}
             {isOverdue && (
-                <Badge className="bg-status-returned-bg font-medium text-status-returned">
+                <Badge className="bg-status-returned-bg font-semibold text-status-returned">
                     <TriangleAlertIcon data-icon="inline-start" aria-hidden="true" />
                     Overdue
                 </Badge>

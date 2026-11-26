@@ -232,7 +232,7 @@ export default function GlobalSearch() {
                         e.currentTarget.blur();
                     }
                 }}
-                className="h-9 rounded-full border-0 bg-surface-subtle pr-16 pl-9 shadow-none [&::-webkit-search-cancel-button]:hidden"
+                className="h-9 rounded-full bg-muted/60 pr-16 pl-9 shadow-none focus-visible:bg-background [&::-webkit-search-cancel-button]:hidden"
             />
             {hasFilters && !open && (
                 <span className="pointer-events-none absolute top-1/2 right-12 size-1.5 -translate-y-1/2 rounded-full bg-primary" />

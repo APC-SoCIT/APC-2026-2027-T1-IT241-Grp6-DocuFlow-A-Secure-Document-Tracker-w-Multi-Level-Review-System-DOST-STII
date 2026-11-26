@@ -1,4 +1,5 @@
 import { Button } from '@/Components/ui/button';
+import { Card } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDateTime } from '@/lib/format';
 import { cn } from '@/lib/utils';
@@ -31,11 +32,11 @@ export default function Index({ notifications }) {
         >
             <Head title="Notifications" />
 
-            <div>
+            <Card className="gap-0 py-0">
                 {notifications.length === 0 ? (
                     <p className="px-6 py-16 text-center text-muted-foreground">You have no notifications yet.</p>
                 ) : (
-                    <ul className="divide-y divide-line-row">
+                    <ul className="divide-y">
                         {notifications.map((notification) => (
                             <li key={notification.id}>
                                 <Link
@@ -75,7 +76,7 @@ export default function Index({ notifications }) {
                         ))}
                     </ul>
                 )}
-            </div>
+            </Card>
         </AuthenticatedLayout>
     );
 }
