@@ -151,14 +151,26 @@
 
 :root {
   /* Status badges (text / background). "Overdue" uses the returned rust. */
-  --status-pending: #7a4c0a;
-  --status-pending-bg: #f5e7d3;
-  --status-returned: #7a2e22;
-  --status-returned-bg: #f3dfda;
-  --status-approved: #234f3a;
-  --status-approved-bg: #e1eee6;
-  --status-cancelled: #404040;
-  --status-cancelled-bg: #ebebeb;
+  --status-pending: #92400e;
+  --status-pending-bg: #fef3c7;
+  --status-returned: #8a2f20;
+  --status-returned-bg: #fbe4df;
+  --status-approved: #1f5a3f;
+  --status-approved-bg: #d8efe2;
+  --status-cancelled: #4b5563;
+  --status-cancelled-bg: #e5e7eb;
+
+  /* Review state pills (text / background). */
+  --review-new: #006e9c;
+  --review-new-bg: #e0f2fa;
+  --review-ongoing: #475569;
+  --review-ongoing-bg: #e5e7eb;
+
+  /* Borderless surfaces: stat cards and the search box fill, and the lines
+     between list rows and under a table's header row. */
+  --surface-subtle: #f1f5f9;
+  --line-row: #eef1f4;
+  --line-header: #d6dbe0;
 
   /* DOST blue: the main (default) button, and the light cyan tint for the
      active sidebar item and hovered table rows. */
@@ -182,6 +194,13 @@
   --color-status-approved-bg: var(--status-approved-bg);
   --color-status-cancelled: var(--status-cancelled);
   --color-status-cancelled-bg: var(--status-cancelled-bg);
+  --color-review-new: var(--review-new);
+  --color-review-new-bg: var(--review-new-bg);
+  --color-review-ongoing: var(--review-ongoing);
+  --color-review-ongoing-bg: var(--review-ongoing-bg);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-line-row: var(--line-row);
+  --color-line-header: var(--line-header);
   --color-brand: var(--brand);
   --color-brand-tint: var(--brand-tint);
   --color-action-approve: var(--action-approve);

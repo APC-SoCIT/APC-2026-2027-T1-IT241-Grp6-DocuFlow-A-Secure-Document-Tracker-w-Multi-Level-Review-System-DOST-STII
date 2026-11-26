@@ -1,7 +1,6 @@
 import ReviewState from '@/Components/ReviewState';
 import StatusBadge from '@/Components/StatusBadge';
 import Tat from '@/Components/Tat';
-import { Card } from '@/Components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/Components/ui/table';
 import { formatDate, formatTime } from '@/lib/format';
 import { Link, router } from '@inertiajs/react';
@@ -17,12 +16,12 @@ const COLUMNS = [
 ];
 
 /**
- * Document list in a card. Columns per CLAUDE.md. A row opens the document;
+ * Document list, without an outer box: faint lines between rows only. Columns per CLAUDE.md. A row opens the document;
  * the reference number is also a link, so keyboard users can tab to it.
  */
 export default function DocumentTable({ documents, emptyMessage, showReviewState = false }) {
     return (
-        <Card className="gap-0 py-0">
+        <div>
             <Table className="text-[13px]">
                 <TableHeader className="bg-muted/50">
                     <TableRow className="hover:bg-transparent">
@@ -103,6 +102,6 @@ export default function DocumentTable({ documents, emptyMessage, showReviewState
                     )}
                 </TableBody>
             </Table>
-        </Card>
+        </div>
     );
 }
