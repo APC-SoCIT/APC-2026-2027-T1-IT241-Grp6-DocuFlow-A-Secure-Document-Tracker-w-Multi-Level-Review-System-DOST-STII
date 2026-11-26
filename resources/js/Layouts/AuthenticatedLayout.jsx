@@ -49,7 +49,6 @@ import {
     ClipboardCheckIcon,
     FilePlusIcon,
     FilesIcon,
-    FileTextIcon,
     FolderOpenIcon,
     LogOutIcon,
     OctagonXIcon,
@@ -99,11 +98,16 @@ function AppSidebar({ user, navigation }) {
             <SidebarHeader className="h-14 justify-center border-b border-sidebar-border">
                 <SidebarMenu>
                     <SidebarMenuItem>
-                        <SidebarMenuButton asChild className="hover:bg-transparent active:bg-transparent">
+                        <SidebarMenuButton
+                            asChild
+                            className="h-10 p-1 hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:p-0!"
+                        >
                             <Link href={route('dashboard')}>
-                                <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-sidebar-primary text-sidebar-primary-foreground group-data-[collapsible=icon]:-ml-1">
-                                    <FileTextIcon className="size-3.5!" aria-hidden="true" />
-                                </span>
+                                <img
+                                    src="/images/stii-logo.svg"
+                                    alt="DOST-STII logo"
+                                    className="size-8 shrink-0 object-contain"
+                                />
                                 <span className="font-heading text-[15px] font-semibold tracking-tight">DocuFlow</span>
                             </Link>
                         </SidebarMenuButton>

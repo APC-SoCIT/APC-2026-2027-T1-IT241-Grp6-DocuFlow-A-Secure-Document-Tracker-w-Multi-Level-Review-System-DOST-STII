@@ -25,7 +25,7 @@ export default function Login({ status }) {
     };
 
     return (
-        <GuestLayout>
+        <GuestLayout logo>
             <Head title="Log in" />
 
             <Card>
