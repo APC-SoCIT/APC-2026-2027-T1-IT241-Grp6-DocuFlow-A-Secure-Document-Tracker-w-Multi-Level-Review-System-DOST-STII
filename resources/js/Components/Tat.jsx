@@ -13,10 +13,12 @@ export default function Tat({ days, isFinal, isOverdue, className }) {
 
     return (
         <span className={cn('inline-flex flex-wrap items-center gap-2', className)}>
-            {days} {days === 1 ? 'working day' : 'working days'}
+            <span className={isOverdue ? 'font-medium text-status-returned' : undefined}>
+                {days} {days === 1 ? 'working day' : 'working days'}
+            </span>
             {isFinal && <span className="text-muted-foreground">(final)</span>}
             {isOverdue && (
-                <Badge className="bg-status-returned-bg text-status-returned">
+                <Badge className="bg-status-returned-bg font-semibold text-status-returned">
                     <TriangleAlertIcon data-icon="inline-start" aria-hidden="true" />
                     Overdue
                 </Badge>

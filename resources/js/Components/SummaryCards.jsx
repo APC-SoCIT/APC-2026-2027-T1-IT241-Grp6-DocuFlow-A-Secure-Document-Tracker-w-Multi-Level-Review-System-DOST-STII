@@ -64,7 +64,8 @@ function Tile({ item }) {
                     <Icon aria-hidden="true" className="size-3.5" />
                 </span>
             </div>
-            <p className="mt-1.5 flex items-baseline gap-1.5">
+            {/* Pinned to the bottom, so numbers line up whether the label takes one line or two. */}
+            <p className="mt-auto flex items-baseline gap-1.5 pt-1.5">
                 <span className="text-2xl font-semibold tracking-tight">{format(item.value)}</span>
                 {item.unit && !empty && <span className="text-xs text-muted-foreground">{item.unit}</span>}
             </p>
@@ -84,7 +85,15 @@ export default function SummaryCards({ groups }) {
             {groups.map((group, index) => (
                 <section key={group.title ?? index} aria-label={group.title ?? 'Summary'} className="space-y-2">
                     {group.title && <h2 className="text-xs font-medium text-muted-foreground">{group.title}</h2>}
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3">
+                    {/* More than six tiles: two even rows of four instead of a lone tile on a second row. */}
+                    <div
+                        className={cn(
+                            'grid gap-3',
+                            group.items.length > 6
+                                ? 'grid-cols-2 lg:grid-cols-4'
+                                : 'grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]',
+                        )}
+                    >
                         {group.items.map((item) => (
                             <Tile key={`${item.key}-${item.label}`} item={item} />
                         ))}

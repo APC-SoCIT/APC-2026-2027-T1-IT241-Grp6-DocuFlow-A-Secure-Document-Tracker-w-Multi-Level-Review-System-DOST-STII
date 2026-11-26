@@ -1,4 +1,5 @@
 import { Badge } from '@/Components/ui/badge';
+import { cn } from '@/lib/utils';
 
 // Story #27: New = assigned, not opened yet; Ongoing = opened, no action yet.
 // Both stay neutral so they don't compete with the status badge.
@@ -14,7 +15,7 @@ export default function ReviewState({ state, className }) {
     }
 
     return (
-        <Badge variant={config.variant} className={className}>
+        <Badge variant={config.variant} className={cn('font-semibold', className)}>
             {config.label}
         </Badge>
     );

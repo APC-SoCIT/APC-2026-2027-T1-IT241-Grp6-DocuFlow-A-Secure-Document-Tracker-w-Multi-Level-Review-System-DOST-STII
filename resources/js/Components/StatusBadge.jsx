@@ -24,7 +24,7 @@ const STATUSES = {
     // Neutral gray: withdrawn by the submitter, not a review outcome.
     cancelled_by_source: {
         label: 'Cancelled by Source',
-        className: 'bg-muted text-muted-foreground',
+        className: 'bg-status-cancelled-bg text-status-cancelled',
         icon: BanIcon,
     },
 };
@@ -43,7 +43,7 @@ export default function StatusBadge({ status, className }) {
     const Icon = config.icon;
 
     return (
-        <Badge className={cn(config.className, className)}>
+        <Badge className={cn('font-semibold', config.className, className)}>
             <Icon data-icon="inline-start" aria-hidden="true" />
             {config.label}
         </Badge>

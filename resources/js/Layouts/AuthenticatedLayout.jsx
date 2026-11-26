@@ -130,7 +130,7 @@ function AppSidebar({ user, navigation }) {
                                                 asChild
                                                 isActive={route().current(name)}
                                                 tooltip={label}
-                                                className="h-9 text-[13px] text-sidebar-foreground/80 data-active:text-sidebar-foreground"
+                                                className="h-9 text-[13px] text-sidebar-foreground/80 data-active:bg-brand-tint data-active:text-sidebar-foreground data-active:hover:bg-brand-tint data-active:[&>svg]:text-brand"
                                             >
                                                 <Link href={route(name)}>
                                                     <Icon aria-hidden="true" />
