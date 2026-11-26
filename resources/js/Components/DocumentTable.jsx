@@ -58,7 +58,7 @@ export default function DocumentTable({ documents, emptyMessage, showReviewState
                                         // Let the link handle its own clicks (and ctrl/middle-click).
                                         if (!e.target.closest('a')) router.visit(href);
                                     }}
-                                    className="group cursor-pointer hover:bg-brand-tint"
+                                    className="group cursor-pointer"
                                 >
                                     <TableCell className="py-2.5 pl-4">
                                         <Link
