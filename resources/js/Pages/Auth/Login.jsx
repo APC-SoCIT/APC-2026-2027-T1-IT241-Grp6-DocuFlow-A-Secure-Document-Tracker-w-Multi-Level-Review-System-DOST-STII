@@ -10,7 +10,7 @@ import { useState } from 'react';
 // 52px tall, 1px gray border; on focus a 2px cyan border (the second pixel
 // drawn inside, so the field doesn't shift) with a soft 4px tint ring.
 const INPUT =
-    'h-[52px] rounded-[10px] border-login-input bg-background px-4 text-base md:text-[15px] ' +
+    'h-11 rounded-[10px] border-login-input bg-background px-3.5 text-base md:text-sm ' +
     'placeholder:text-login-muted/70 focus-visible:border-brand-cyan focus-visible:ring-4 ' +
     'focus-visible:ring-brand-tint focus-visible:shadow-[inset_0_0_0_1px_var(--brand-cyan)]';
 
@@ -42,35 +42,45 @@ export default function Login({ status }) {
         <div className="flex min-h-svh flex-col bg-background lg:grid lg:grid-cols-2">
             <Head title="Log in" />
 
-            <aside className="relative isolate overflow-hidden bg-linear-to-b from-brand to-brand-deep px-6 py-5 text-white lg:flex lg:flex-col lg:p-14 xl:p-20">
-                {/* Decoration: soft quarter circles echoing the logo's shapes. */}
+            <aside className="relative isolate overflow-hidden bg-linear-to-br from-brand via-brand to-brand-deep px-6 py-5 text-white lg:flex lg:flex-col lg:p-14 xl:p-20">
+                {/* Decoration: a soft light glow at the top, and thin concentric rings in the
+                    bottom-right corner echoing the logo's radiating circles. */}
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 hidden lg:block">
-                    <span className="absolute right-0 bottom-0 size-[340px] rounded-tl-full bg-white/[0.06] xl:size-[400px]" />
-                    <span className="absolute right-0 bottom-[340px] size-[170px] rounded-bl-full bg-brand-cyan/15 xl:bottom-[400px] xl:size-[200px]" />
-                    <span className="absolute right-[340px] bottom-0 size-[110px] rounded-tr-full bg-brand-cyan/10 xl:right-[400px] xl:size-[130px]" />
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_15%_0%,color-mix(in_oklch,white_16%,transparent),transparent_55%)]" />
+                    <svg
+                        viewBox="0 0 600 600"
+                        fill="none"
+                        className="absolute -right-45 -bottom-45 size-140 xl:size-160"
+                    >
+                        {[70, 120, 170, 220, 270].map((r) => (
+                            <circle key={r} cx="300" cy="300" r={r} stroke="currentColor" strokeWidth="1.5" className="text-white/10" />
+                        ))}
+                        <circle cx="300" cy="300" r="195" stroke="currentColor" strokeWidth="3" className="text-brand-cyan/40" />
+                        <circle cx="300" cy="300" r="22" fill="currentColor" className="text-brand-cyan/30" />
+                    </svg>
                 </div>
 
                 <div className="lg:my-auto">
-                    <div className="flex items-center gap-3 lg:gap-6 xl:gap-7">
-                        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm lg:size-28 lg:rounded-[20px] xl:size-[150px] xl:rounded-[24px]">
+                    <div className="flex items-center gap-3 lg:gap-5 xl:gap-6">
+                        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm lg:size-24 lg:rounded-[18px] xl:size-30 xl:rounded-[22px]">
                             <img
                                 src="/images/stii-logo.svg"
                                 alt="DOST-STII logo"
-                                className="size-8 object-contain lg:size-20 xl:size-28"
+                                className="size-8 object-contain lg:size-18 xl:size-22"
                             />
                         </span>
-                        <p className="font-heading text-2xl leading-none font-bold tracking-tight lg:text-[52px] xl:text-[68px]">
+                        <p className="font-heading text-2xl leading-none font-bold tracking-tight lg:text-[42px] xl:text-[52px]">
                             DocuFlow
                         </p>
                     </div>
 
-                    <p className="mt-9 hidden max-w-[560px] text-xl leading-snug text-brand-tint lg:block xl:text-[26px]">
+                    <p className="mt-7 hidden max-w-125 text-lg leading-snug text-brand-tint lg:block xl:text-xl">
                         A Secure Document Tracker with <span className="whitespace-nowrap">Multi-Level</span> Review
                         System for DOST-STII
                     </p>
                 </div>
 
-                <p className="hidden text-base leading-relaxed text-login-agency lg:block">
+                <p className="hidden text-sm leading-relaxed text-login-agency lg:block">
                     Department of Science and Technology
                     <br />
                     Science and Technology Information Institute
@@ -78,16 +88,21 @@ export default function Login({ status }) {
             </aside>
 
             <main className="relative isolate flex flex-1 flex-col px-6 pt-10 pb-6 sm:px-10">
-                {/* Decoration: a faint dot grid in the top-right corner, fading out before the form. */}
+                {/* Decoration: a faint dot grid in the top-right corner and a soft cyan glow in the
+                    bottom-left, both fading out before the form. */}
                 <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute top-0 right-0 -z-10 size-[360px] bg-[radial-gradient(var(--login-input)_1px,transparent_1px)] bg-size-[18px_18px] [mask-image:radial-gradient(circle_at_top_right,black,transparent_70%)]"
+                    className="pointer-events-none absolute top-0 right-0 -z-10 size-90 bg-[radial-gradient(var(--login-input)_1px,transparent_1px)] bg-size-[18px_18px] mask-[radial-gradient(circle_at_top_right,black,transparent_70%)]"
+                />
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_0%_100%,var(--brand-tint),transparent_40%)]"
                 />
 
                 <div className="flex flex-1 items-center justify-center">
-                    <div className="w-full max-w-[520px]">
-                        <h1 className="font-heading text-[28px] font-semibold tracking-tight sm:text-4xl">Log in</h1>
-                        <p className="mt-2 text-login-muted">Use your DocuFlow account to continue.</p>
+                    <div className="w-full max-w-110">
+                        <h1 className="font-heading text-2xl font-semibold tracking-tight sm:text-[28px]">Log in</h1>
+                        <p className="mt-1.5 text-sm text-login-muted">Use your DocuFlow account to continue.</p>
 
                         {status && (
                             <Alert className="mt-6">
@@ -148,9 +163,9 @@ export default function Login({ status }) {
                                         className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-login-muted transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                                     >
                                         {showPassword ? (
-                                            <EyeOffIcon aria-hidden="true" className="size-[18px]" />
+                                            <EyeOffIcon aria-hidden="true" className="size-4.5" />
                                         ) : (
-                                            <EyeIcon aria-hidden="true" className="size-[18px]" />
+                                            <EyeIcon aria-hidden="true" className="size-4.5" />
                                         )}
                                     </button>
                                 </div>
@@ -159,14 +174,14 @@ export default function Login({ status }) {
                             <Button
                                 type="submit"
                                 disabled={processing}
-                                className="mt-1 h-[54px] w-full rounded-[10px] text-base font-semibold"
+                                className="mt-1 h-11 w-full rounded-[10px] text-sm font-semibold"
                             >
                                 {processing && <Loader2Icon className="animate-spin" aria-hidden="true" />}
                                 {processing ? 'Logging in…' : 'Log in'}
                             </Button>
                         </form>
 
-                        <p className="mt-6 text-center text-[13px] leading-relaxed text-balance text-login-muted">
+                        <p className="mt-5 text-center text-xs leading-relaxed text-balance text-login-muted">
                             By logging in, you agree to how DocuFlow handles your data.
                             <br />
                             <Link
@@ -177,7 +192,7 @@ export default function Login({ status }) {
                             </Link>
                         </p>
 
-                        <p className="mt-4 text-center text-[13px] text-login-muted">
+                        <p className="mt-3 text-center text-xs text-login-muted">
                             Can&apos;t log in? Contact your system administrator.
                         </p>
                     </div>
