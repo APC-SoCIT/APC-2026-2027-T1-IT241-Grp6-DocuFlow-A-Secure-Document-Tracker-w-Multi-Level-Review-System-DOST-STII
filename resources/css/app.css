@@ -167,6 +167,17 @@
   --primary: var(--brand);
   --primary-foreground: #ffffff;
 
+  /* Login page: official DOST cyan (focus border and accents, never text),
+     the deeper blue at the bottom of the brand panel, the agency line, the
+     input border, the gray helper text, and the soft red error box. */
+  --brand-cyan: #00aeef;
+  --brand-deep: #006a96;
+  --login-agency: #cfeffa;
+  --login-input: #cfd6dd;
+  --login-muted: #5b6470;
+  --login-error: #8a2f20;
+  --login-error-bg: #fbe4df;
+
   /* Button variants "approve" (solid green) and "return" (outlined rust). */
   --action-approve: #2f6d4f;
   --action-approve-hover: color-mix(in oklch, var(--action-approve), black 18%);
@@ -184,6 +195,13 @@
   --color-status-cancelled-bg: var(--status-cancelled-bg);
   --color-brand: var(--brand);
   --color-brand-tint: var(--brand-tint);
+  --color-brand-cyan: var(--brand-cyan);
+  --color-brand-deep: var(--brand-deep);
+  --color-login-agency: var(--login-agency);
+  --color-login-input: var(--login-input);
+  --color-login-muted: var(--login-muted);
+  --color-login-error: var(--login-error);
+  --color-login-error-bg: var(--login-error-bg);
   --color-action-approve: var(--action-approve);
   --color-action-approve-hover: var(--action-approve-hover);
   --color-action-return: var(--action-return);
