@@ -167,7 +167,7 @@
   --primary: var(--brand);
   --primary-foreground: #ffffff;
 
-  /* Login and privacy pages: official DOST cyan (decoration only, never text),
+  /* Login page: official DOST cyan (decoration only, never text),
      the deeper blue at the bottom of the brand panel, the agency line, the
      input border, the gray helper text, and the soft red error box. */
   --brand-cyan: #00aeef;
