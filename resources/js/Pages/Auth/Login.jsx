@@ -5,14 +5,8 @@ import { Checkbox } from '@/Components/ui/checkbox';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
 import { Head, Link, useForm } from '@inertiajs/react';
-import { EyeIcon, EyeOffIcon, FileUpIcon, LayersIcon, Loader2Icon, LockIcon, MailIcon, TimerIcon } from 'lucide-react';
+import { EyeIcon, EyeOffIcon, Loader2Icon, LockIcon, MailIcon } from 'lucide-react';
 import { useState } from 'react';
-
-const FEATURES = [
-    { icon: FileUpIcon, text: 'Submit documents and attach files or links' },
-    { icon: LayersIcon, text: 'Review in up to 3 levels' },
-    { icon: TimerIcon, text: 'Track turnaround time in working days' },
-];
 
 /**
  * Split layout: a DOST blue brand panel (a short band on phones) and the
@@ -38,40 +32,19 @@ export default function Login({ status }) {
         <div className="grid min-h-svh bg-background lg:grid-cols-2">
             <Head title="Log in" />
 
-            <aside className="flex flex-col gap-8 bg-brand px-6 py-8 text-white sm:px-10 lg:px-14 lg:py-14">
-                {/* Agency lockup: the logo with the agency name beside it. */}
-                <div className="flex items-center gap-3">
-                    <span className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-white shadow-sm lg:size-14">
-                        <img src="/images/stii-logo.svg" alt="DOST-STII logo" className="size-9 object-contain lg:size-10" />
-                    </span>
-                    <div className="min-w-0 leading-tight">
-                        <p className="font-heading text-base font-semibold tracking-wide">DOST-STII</p>
-                        <p className="text-xs text-white lg:text-[13px]">
-                            Department of Science and Technology –{' '}
-                            <span className="whitespace-nowrap">Science and Technology Information Institute</span>
-                        </p>
-                    </div>
+            <aside className="flex flex-col gap-6 bg-brand px-6 py-8 text-white sm:px-10 lg:justify-between lg:px-14 lg:py-14">
+                <span className="flex size-14 items-center justify-center rounded-2xl bg-white shadow-sm lg:size-16">
+                    <img src="/images/stii-logo.svg" alt="DOST-STII logo" className="size-10 object-contain lg:size-12" />
+                </span>
+
+                <div className="space-y-2">
+                    <p className="font-heading text-3xl font-semibold tracking-tight lg:text-4xl">DocuFlow</p>
+                    <p className="max-w-sm text-base text-white/90 lg:text-lg">Document tracking and multi-level review</p>
                 </div>
 
-                <div className="space-y-6 lg:my-auto">
-                    <div className="space-y-3">
-                        <p className="font-heading text-3xl font-semibold tracking-tight lg:text-4xl">DocuFlow</p>
-                        <span aria-hidden="true" className="block h-1 w-12 rounded-full bg-brand-cyan" />
-                        <p className="max-w-sm text-base text-white/90 lg:text-lg">Document tracking and multi-level review</p>
-                    </div>
-
-                    {/* What the system does, at a glance (desktop only, to keep the phone band short). */}
-                    <ul className="hidden max-w-sm gap-3.5 text-[15px] lg:grid">
-                        {FEATURES.map(({ icon: Icon, text }) => (
-                            <li key={text} className="flex items-center gap-3">
-                                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-brand-cyan">
-                                    <Icon aria-hidden="true" className="size-4 text-white" />
-                                </span>
-                                {text}
-                            </li>
-                        ))}
-                    </ul>
-                </div>
+                <p className="max-w-sm text-sm leading-relaxed text-white">
+                    Department of Science and Technology – Science and Technology Information Institute
+                </p>
             </aside>
 
             <main className="flex flex-col items-center justify-center px-6 py-10 sm:px-10">

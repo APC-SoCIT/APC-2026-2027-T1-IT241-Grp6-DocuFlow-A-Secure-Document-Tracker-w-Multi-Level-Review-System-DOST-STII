@@ -164,8 +164,6 @@
      active sidebar item and hovered table rows. */
   --brand: #007db0;
   --brand-tint: #e6f7fd;
-  /* Official DOST cyan: accents only (login panel), never for text. */
-  --brand-cyan: #00aeef;
   --primary: var(--brand);
   --primary-foreground: #ffffff;
 
@@ -186,7 +184,6 @@
   --color-status-cancelled-bg: var(--status-cancelled-bg);
   --color-brand: var(--brand);
   --color-brand-tint: var(--brand-tint);
-  --color-brand-cyan: var(--brand-cyan);
   --color-action-approve: var(--action-approve);
   --color-action-approve-hover: var(--action-approve-hover);
   --color-action-return: var(--action-return);
