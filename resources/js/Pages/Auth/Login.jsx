@@ -7,12 +7,11 @@ import { Head, Link, useForm } from '@inertiajs/react';
 import { EyeIcon, EyeOffIcon, Loader2Icon } from 'lucide-react';
 import { useState } from 'react';
 
-// 52px tall, 1px gray border; on focus a 2px cyan border (the second pixel
-// drawn inside, so the field doesn't shift) with a soft 4px tint ring.
+// 1px gray border, no outline or ring: a focused field only turns its border
+// DOST blue, and a field with an error keeps just its red border.
 const INPUT =
     'h-11 rounded-[10px] border-login-input bg-background px-3.5 text-base md:text-sm ' +
-    'placeholder:text-login-muted/70 focus-visible:border-brand-cyan focus-visible:ring-4 ' +
-    'focus-visible:ring-brand-tint focus-visible:shadow-[inset_0_0_0_1px_var(--brand-cyan)]';
+    'placeholder:text-login-muted/70 focus-visible:border-brand focus-visible:ring-0 aria-invalid:ring-0';
 
 /**
  * Two halves on desktop: the DOST blue brand panel and the form on white.
@@ -153,7 +152,8 @@ export default function Login({ status }) {
                                         onChange={(e) => setData('password', e.target.value)}
                                         aria-invalid={!!errors.password}
                                         aria-describedby={errors.password ? 'login-errors' : undefined}
-                                        className={cn(INPUT, 'pr-12')}
+                                        // Hide Edge's own reveal button: ours is the eye on the right.
+                                        className={cn(INPUT, 'pr-12 [&::-ms-reveal]:hidden')}
                                     />
                                     <button
                                         type="button"
