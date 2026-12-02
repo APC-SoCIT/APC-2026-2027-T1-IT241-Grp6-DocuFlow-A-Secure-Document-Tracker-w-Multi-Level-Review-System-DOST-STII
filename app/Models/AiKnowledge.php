@@ -25,12 +25,17 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class AiKnowledge extends Model
 {
     public const ENTRY_MARKED_REMARK = 'Marked remark';
+
     public const ENTRY_MODIFIED_SUGGESTION = 'Modified suggestion';
+
     public const ENTRY_FLAGGED_SUGGESTION = 'Flagged suggestion';
 
     public const STATUS_PENDING = 'Pending';
+
     public const STATUS_ACTIVE = 'Active';
+
     public const STATUS_DISABLED = 'Disabled';
+
     public const STATUS_REJECTED = 'Rejected';
 
     protected $table = 'ai_knowledge';

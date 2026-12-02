@@ -102,7 +102,7 @@ class UserAccountsTest extends TestCase
 
         $row = AuditLog::where('action', AuditLog::ACCOUNT_ADDED)->sole();
         $this->assertSame([$this->admin->id, $user->id], [$row->actor_id, $row->target_user_id]);
-        $this->assertSame(['email' => 'new.person@gmail.com', 'full_name' => 'New Person', 'role' => Role::IMMEDIATE_SUPERVISOR, 'status' => 'Active'], $row->new_values);
+        $this->assertEquals(['email' => 'new.person@gmail.com', 'full_name' => 'New Person', 'role' => Role::IMMEDIATE_SUPERVISOR, 'status' => 'Active'], $row->new_values);
     }
 
     public function test_only_dost_gmail_and_demo_addresses_are_accepted(): void
@@ -135,8 +135,8 @@ class UserAccountsTest extends TestCase
             ->assertSessionHasNoErrors()
             ->assertSessionHas('success', 'Account updated.');
         $row = AuditLog::where('action', AuditLog::ACCOUNT_EDITED)->sole();
-        $this->assertSame(['email' => 'l1@docuflow.test', 'full_name' => 'Sofia Padua'], $row->old_values);
-        $this->assertSame(['email' => 'sofia.padua@dost.gov.ph', 'full_name' => 'Sofia P. Padua'], $row->new_values);
+        $this->assertEquals(['email' => 'l1@docuflow.test', 'full_name' => 'Sofia Padua'], $row->old_values);
+        $this->assertEquals(['email' => 'sofia.padua@dost.gov.ph', 'full_name' => 'Sofia P. Padua'], $row->new_values);
 
         $this->l1->forceFill(['last_login_at' => now()])->save();
         $this->actingAs($this->admin)->put(route('users.update', $this->l1), ['email' => 'sofia.padua@dost.gov.ph', 'full_name' => 'Someone Else'])

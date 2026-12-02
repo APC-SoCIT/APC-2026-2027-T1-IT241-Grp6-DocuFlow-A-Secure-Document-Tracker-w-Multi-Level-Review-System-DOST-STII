@@ -11,9 +11,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class AiFeedback extends Model
 {
     public const STATUS_GENERATED = 'Generated';
+
     public const STATUS_AI_OFF = 'AI off';
+
     public const STATUS_AI_UNAVAILABLE = 'AI unavailable';
+
     public const STATUS_TYPE_NOT_SELECTED = 'Type not selected';
+
     public const STATUS_NO_READABLE_FILE = 'No readable file';
 
     protected $table = 'ai_feedback';

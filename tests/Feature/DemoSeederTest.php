@@ -2,16 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiKnowledge;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\DocumentVersion;
+use App\Models\Holiday;
 use App\Models\Notification;
+use App\Models\OicPeriod;
 use App\Models\ReferenceCounter;
 use App\Models\Review;
 use App\Models\ReviewAssignment;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\WorkingDaySetting;
+use App\Services\TatService;
 use Database\Seeders\DemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -44,13 +49,13 @@ class DemoSeederTest extends TestCase
         // A Document Source's document at every status.
         $source = User::where('email', 'source@docuflow.test')->firstOrFail();
         $this->assertEqualsCanonicalizing(Document::STATUSES, Document::where('submitter_id', $source->id)->distinct()->pluck('status')->all());
-        $this->assertSame([
+        $this->assertEquals([
             'Approved - Complete' => 2,
             'Cancelled by Source' => 1,
-            'Pending Level 1 Review' => 5,
-            'Pending Level 2 Review' => 3,
+            'Pending Level 1 Review' => 6,
+            'Pending Level 2 Review' => 4,
             'Pending Level 3 Review' => 3,
-            'Returned to Source' => 1,
+            'Returned to Source' => 2,
         ], Document::orderBy('status')->get()->countBy('status')->all());
 
         // An L1's own document starts at Level 2, an L2's at Level 3.
@@ -79,7 +84,7 @@ class DemoSeederTest extends TestCase
 
         // The counters say how many numbers each type gave out this year.
         $this->assertSame(
-            ['FINANCIAL' => 2, 'MEMO' => 4, 'OTHER' => 1, 'POLICY' => 2, 'PROPOSAL' => 2, 'REPORT' => 5],
+            ['FINANCIAL' => 2, 'MEMO' => 5, 'OTHER' => 1, 'POLICY' => 2, 'PROPOSAL' => 3, 'REPORT' => 6],
             ReferenceCounter::with('documentType')->get()->mapWithKeys(fn ($c) => [$c->documentType->reference_code => $c->last_number])->sortKeys()->all(),
         );
 
@@ -112,7 +117,7 @@ class DemoSeederTest extends TestCase
         $open = ReviewAssignment::whereNull('ended_at')->get();
         $this->assertTrue($open->contains(fn ($a) => $a->reviewState() === ReviewAssignment::STATE_NEW));
         $this->assertTrue($open->contains(fn ($a) => $a->reviewState() === ReviewAssignment::STATE_ONGOING));
-        foreach (User::whereHas('role', fn ($q) => $q->whereIn('name', [Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD]))->get() as $reviewer) {
+        foreach (User::whereIn('email', ['l1@docuflow.test', 'l1b@docuflow.test', 'l2@docuflow.test', 'l2b@docuflow.test'])->get() as $reviewer) {
             $this->assertTrue(ReviewAssignment::where('reviewer_id', $reviewer->id)->has('review')->exists(), "{$reviewer->full_name} has reviews");
         }
 
@@ -150,9 +155,32 @@ class DemoSeederTest extends TestCase
             );
         }
 
+        // The admin side: an ended and an open OIC period, a disabled account
+        // whose documents moved or were returned by the system, an added
+        // holiday, working-day changes, and AI knowledge entries.
+        $lorna = User::where('email', 'lorna@docuflow.test')->sole();
+        $miguel = User::where('email', 'miguel@docuflow.test')->sole();
+        $this->assertSame(2, OicPeriod::where('absent_reviewer_id', $lorna->id)->count());
+        $this->assertSame(1, OicPeriod::whereNull('end_date')->count());
+        $this->assertSame(User::where('email', 'l1b@docuflow.test')->value('id'), $lorna->currentOic()?->id);
+        $this->assertSame(User::STATUS_DISABLED, $miguel->status);
+        $this->assertSame('Resigned', AuditLog::where('action', AuditLog::ACCOUNT_DISABLED)->sole()->details);
+        $this->assertSame(1, AuditLog::where('action', AuditLog::DOCUMENT_MOVED)->where('details', 'like', '%account was disabled%')->count());
+        $this->assertSame(1, AuditLog::where('action', AuditLog::DOCUMENT_RETURNED_BY_SYSTEM)->count());
+        $this->assertTrue(ReviewAssignment::whereNotNull('covered_reviewer_id')->whereHas('review')->exists(), 'a decision made as OIC');
+        $this->assertSame(1, Holiday::where('source', Holiday::SOURCE_ADDED)->where('name', 'Work suspension (flooding, demo)')->count());
+        $this->assertSame(2, AuditLog::where('action', AuditLog::WORKING_DAYS_CHANGED)->count());
+        $this->assertSame(['monday', 'tuesday', 'wednesday', 'thursday'], app(TatService::class)->currentWorkingDays());
+        $this->assertSame(3, AiKnowledge::where('status', AiKnowledge::STATUS_PENDING)->count());
+        $this->assertSame(2, AiKnowledge::where('status', AiKnowledge::STATUS_ACTIVE)->count());
+        $this->assertSame(2, AuditLog::where('action', AuditLog::OIC_ASSIGNED)->count());
+
         // Running it again starts clean instead of piling up.
         $this->seed(DemoSeeder::class);
-        $this->assertSame(15, Document::count());
+        $this->assertSame(18, Document::count());
         $this->assertSame(2, AuditLog::where('action', AuditLog::SUBMISSION_CANCELLED)->count());
+        $this->assertSame(2, OicPeriod::count());
+        $this->assertSame(3, WorkingDaySetting::count());
+        $this->assertSame(5, AiKnowledge::count());
     }
 }

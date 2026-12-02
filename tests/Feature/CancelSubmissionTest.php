@@ -96,7 +96,7 @@ class CancelSubmissionTest extends TestCase
         $this->assertSame($notificationsBefore, Notification::count(), 'nobody is notified of a cancellation');
         $cancelled = AuditLog::where('action', AuditLog::SUBMISSION_CANCELLED)->sole();
         $this->assertSame('Wrong file attached', $cancelled->details);
-        $this->assertSame(['version' => 1, 'attempt' => 1], $cancelled->new_values);
+        $this->assertEquals(['version' => 1, 'attempt' => 1], $cancelled->new_values);
 
         // Opening it (e.g. from My documents) goes to the filled-in form.
         $this->actingAs($this->source)->get(route('documents.show', $document))

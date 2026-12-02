@@ -14,10 +14,15 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class DocumentType extends Model
 {
     public const REPORT = 'Report';
+
     public const POLICY_DRAFT = 'Policy Draft';
+
     public const FINANCIAL_RECORD = 'Financial Record';
+
     public const PROJECT_PROPOSAL = 'Project Proposal';
+
     public const MEMO = 'Memo';
+
     public const OTHER = 'Other';
 
     public $timestamps = false;

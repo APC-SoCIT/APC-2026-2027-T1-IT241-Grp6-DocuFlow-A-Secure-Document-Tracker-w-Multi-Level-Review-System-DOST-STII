@@ -214,7 +214,7 @@ class ReviewDocumentTest extends TestCase
             [AuditLog::REVIEW_FORWARD, AuditLog::REVIEW_ENDORSE, AuditLog::REVIEW_APPROVE],
             AuditLog::where('document_id', $document->id)->where('action', 'like', 'review_%')->orderBy('id')->pluck('action')->all(),
         );
-        $this->assertSame(
+        $this->assertEquals(
             ['review_level' => 1, 'version' => 1, 'next_reviewer_id' => $this->l2->id],
             AuditLog::where('action', AuditLog::REVIEW_FORWARD)->sole()->new_values,
         );

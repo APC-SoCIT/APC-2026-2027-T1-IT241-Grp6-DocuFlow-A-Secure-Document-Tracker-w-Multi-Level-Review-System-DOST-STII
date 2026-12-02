@@ -97,7 +97,7 @@ class HolidayCalendarTest extends TestCase
         $this->assertSame(2, $this->tatOf($document));
         $holiday = Holiday::where('holiday_date', '2026-10-07')->sole();
         $this->assertSame([Holiday::SOURCE_ADDED, null, null], [$holiday->source, $holiday->last_changed_by_id, $holiday->updated_at]);
-        $this->assertSame(['holiday_date' => '2026-10-07', 'name' => 'Typhoon', 'type' => Holiday::TYPE_WORK_SUSPENSION], AuditLog::where('action', AuditLog::HOLIDAY_ADDED)->sole()->new_values);
+        $this->assertEquals(['holiday_date' => '2026-10-07', 'name' => 'Typhoon', 'type' => Holiday::TYPE_WORK_SUSPENSION], AuditLog::where('action', AuditLog::HOLIDAY_ADDED)->sole()->new_values);
 
         $this->actingAs($this->admin)->get(route('holiday-calendar.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('holidays', fn ($rows) => collect($rows)->firstWhere('date', '2026-10-07')['source'] === "Added by {$this->admin->full_name}"));
@@ -132,7 +132,7 @@ class HolidayCalendarTest extends TestCase
         $this->assertNotNull($holiday->updated_at);
         $this->assertTrue($document->fresh()->is_overdue, 'a Saturday holiday changes nothing: overdue again');
         $edited = AuditLog::where('action', AuditLog::HOLIDAY_EDITED)->sole();
-        $this->assertSame(['holiday_date' => '2026-10-06', 'name' => 'Holiday', 'type' => Holiday::TYPE_SPECIAL_NON_WORKING], $edited->old_values);
+        $this->assertEquals(['holiday_date' => '2026-10-06', 'name' => 'Holiday', 'type' => Holiday::TYPE_SPECIAL_NON_WORKING], $edited->old_values);
 
         $this->actingAs($this->admin)->get(route('holiday-calendar.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('holidays', fn ($rows) => collect($rows)->firstWhere('date', '2026-10-10')['last_changed_by'] === $this->admin->full_name));

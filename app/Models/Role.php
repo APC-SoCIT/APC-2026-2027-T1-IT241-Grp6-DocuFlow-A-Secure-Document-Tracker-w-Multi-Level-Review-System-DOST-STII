@@ -10,9 +10,13 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Role extends Model
 {
     public const DOCUMENT_SOURCE = 'Document Source';
+
     public const IMMEDIATE_SUPERVISOR = 'Immediate Supervisor';
+
     public const SECTION_HEAD = 'Section Head';
+
     public const DIVISION_CHIEF = 'Division Chief';
+
     public const SUPER_ADMIN = 'Super Admin';
 
     public const NAMES = [

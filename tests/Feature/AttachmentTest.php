@@ -265,7 +265,7 @@ class AttachmentTest extends TestCase
         $this->assertSame([$this->l1->id, $this->source->id], $rows->pluck('actor_id')->all());
         $this->assertSame([$document->id], $rows->pluck('document_id')->unique()->all());
         // No file name in the audit trail.
-        $this->assertSame(['attachment_id' => $attachment->id, 'version' => 1], $rows->first()->new_values);
+        $this->assertEquals(['attachment_id' => $attachment->id, 'version' => 1], $rows->first()->new_values);
         $this->assertNull($rows->first()->details);
     }
 

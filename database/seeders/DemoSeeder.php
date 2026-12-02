@@ -2,16 +2,24 @@
 
 namespace Database\Seeders;
 
+use App\Models\AiKnowledge;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\DocumentType;
+use App\Models\Holiday;
 use App\Models\Notification;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\AccountStatusService;
+use App\Services\AiSettingsService;
 use App\Services\AssignmentService;
 use App\Services\AttachmentService;
 use App\Services\DuplicateCheck;
+use App\Services\HolidayService;
+use App\Services\OicService;
 use App\Services\OverdueService;
+use App\Services\UserAccountService;
 use App\Services\WorkflowService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -31,7 +39,10 @@ use ZipArchive;
  * returned at Level 2 and resubmitted (back at Level 1); an overdue document
  * at each level; several PDFs, and several links with "changes marked
  * completed"; a document with a duplicate warning; and a cancelled first
- * submission corrected with another type (a new reference number).
+ * submission corrected with another type (a new reference number). The
+ * admin side too: an ended and an open OIC period, a disabled account whose
+ * documents were moved or returned by the system, an added holiday,
+ * working-day changes, and pending and approved AI knowledge entries.
  *
  * DESTRUCTIVE: deletes every existing document with its versions,
  * assignments, reviews, notifications and audit records, the reference
@@ -41,6 +52,8 @@ use ZipArchive;
  */
 class DemoSeeder extends Seeder
 {
+    private const DEMO_HOLIDAY = 'Work suspension (flooding, demo)';
+
     /** Set while this seeder runs, so DatabaseSeeder doesn't start it again. */
     public static bool $running = false;
 
@@ -80,6 +93,7 @@ class DemoSeeder extends Seeder
             $this->l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();     // RomeoJr
 
             $this->documents();
+            $this->adminSide();
             $this->leaveTheLatestNotificationUnread();
         } finally {
             Carbon::setTestNow($clock);
@@ -105,11 +119,11 @@ class DemoSeeder extends Seeder
         $approved = $this->submit($this->source, $this->l1, 'Report', $this->files($annualReport),
             'Research outputs across all STII divisions, with recommendations for 2026.');
         $this->at(28);
-        $this->review($approved, $this->l1, 'forward', 'Complete and well documented.', $this->l2);
+        $this->review($approved, $this->l1, 'forward', 'Complete and well documented.', $this->l2, markForAi: true);
         $this->at(26);
-        $this->review($approved, $this->l2, 'endorse', 'Endorsed for approval.');
+        $this->review($approved, $this->l2, 'endorse', 'Endorsed for approval.', markForAi: true);
         $this->at(22);
-        $this->review($approved, $this->l3, 'approve', 'Approved for publication.');
+        $this->review($approved, $this->l3, 'approve', 'Approved for publication.', markForAi: true);
 
         // B. Through the second L1 and L2 (an Excel file).
         $this->at(27);
@@ -120,7 +134,7 @@ class DemoSeeder extends Seeder
             ['June', 16500, 12000, 28500],
         ])));
         $this->at(26);
-        $this->review($doc, $this->l1b, 'forward', 'Totals reconcile with the ledger.', $this->l2b);
+        $this->review($doc, $this->l1b, 'forward', 'Totals reconcile with the ledger.', $this->l2b, markForAi: true);
         $this->at(24);
         $this->review($doc, $this->l2b, 'endorse', 'Endorsed.');
         $this->at(20);
@@ -176,7 +190,7 @@ class DemoSeeder extends Seeder
         $this->at(10);
         $this->review($doc, $this->l2b, 'endorse', 'Endorsed.');
         $this->at(8);
-        $this->review($doc, $this->l3, 'return', 'Please compare against Q3 2025 before this goes out.');
+        $this->review($doc, $this->l3, 'return', 'Please compare against Q3 2025 before this goes out.', markForAi: true);
 
         // G. Returned at Level 2 and resubmitted: back with Sofia at Level 1, opened.
         $this->at(9);
@@ -282,10 +296,97 @@ class DemoSeeder extends Seeder
         foreach (['ai_knowledge', 'ai_suggestions', 'ai_feedback', 'reviews', 'review_assignments', 'attachments', 'document_versions', 'notifications'] as $table) {
             DB::table($table)->delete();
         }
-        AuditLog::query()->whereNotNull('document_id')->toBase()->delete();
+        DB::table('oic_periods')->delete();
+        AuditLog::query()->toBase()->delete();
         DB::table('documents')->delete();
         DB::table('reference_counters')->delete();
+        // What the admin side changed: working-day changes, the added holiday, the disabled account.
+        DB::table('working_day_settings')->whereNotNull('changed_by_id')->delete();
+        DB::table('holidays')->where('name', self::DEMO_HOLIDAY)->delete();
+        User::whereIn('email', ['lorna@docuflow.test', 'miguel@docuflow.test'])->update(['status' => User::STATUS_ACTIVE]);
         Storage::deleteDirectory('documents');
+    }
+
+    /**
+     * The admin side, done as the Super Admin would: two more accounts, a
+     * working-days change, an added non-working day, an ended and an open
+     * OIC period, a document moved and one returned by the system when an
+     * account is disabled, and approved AI knowledge entries.
+     */
+    private function adminSide(): void
+    {
+        $admin = User::where('email', 'superadmin@docuflow.test')->firstOrFail();
+        $holidays = app(HolidayService::class);
+        $oics = app(OicService::class);
+
+        // Two more accounts. (Demo only: they get the demo password, so they can log in.)
+        $this->at(40);
+        $lorna = $this->demoAccount($admin, 'lorna@docuflow.test', 'Lorna Reyes', Role::IMMEDIATE_SUPERVISOR);
+        $miguel = $this->demoAccount($admin, 'miguel@docuflow.test', 'Miguel Santos', Role::SECTION_HEAD);
+
+        // The working days changed to Monday to Friday and back the next day.
+        $this->at(60);
+        $holidays->changeWorkingDays($admin, ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']);
+        $this->at(59);
+        $holidays->changeWorkingDays($admin, ['monday', 'tuesday', 'wednesday', 'thursday']);
+
+        // A work suspension added by the Super Admin (before any demo document).
+        $this->at(55);
+        $date = $this->today->copy()->subDays(50)->toDateString();
+        if (Holiday::where('holiday_date', $date)->doesntExist()) {
+            $holidays->add($admin, $date, self::DEMO_HOLIDAY, Holiday::TYPE_WORK_SUSPENSION);
+        }
+
+        // Beejay covers for Lorna (ended OIC period). A document sent to Lorna
+        // meanwhile goes to Beejay, who forwards it to Miguel.
+        $this->at(16);
+        $oics->assign($admin, $lorna, $this->l2b->id, 'On leave, per Office Order No. 7');
+        $this->at(15);
+        $viaOic = $this->submit($this->source, $lorna, 'Memo', $this->files($this->pdf('Memorandum: Vehicle Use Policy', [
+            'Rules for booking and using the service vehicles.',
+        ])));
+        $this->at(14);
+        $this->review($viaOic, $this->l2b, 'forward', 'Complete. Reviewed as OIC for Lorna Reyes.', $miguel);
+        $this->at(13);
+        $moved = $this->submit($this->source, $this->l1b, 'Report', $this->files($this->pdf('Seminar Attendance Report: November 2026', [
+            'Attendance and evaluation results of the November seminars.',
+        ])));
+        $this->at(12);
+        $this->review($moved, $this->l1b, 'forward', 'Ready for the Section Head.', $miguel);
+        $this->at(12, 15);
+        $oics->end($admin, $lorna);
+
+        // Miguel resigns: his documents go to Beejay. The memo can't (Beejay
+        // reviewed it at Level 1), so the system returns it to its submitter.
+        $this->at(5);
+        app(AccountStatusService::class)->disable($admin, $miguel, 'Resigned', $this->l2b->id);
+
+        // Carlo covers for Lorna now (open OIC period); a new document for
+        // Lorna goes to Carlo.
+        $this->at(2);
+        $oics->assign($admin, $lorna, $this->l1b->id, 'On leave until next week, per Office Order No. 12');
+        $this->at(1);
+        $this->submit($this->source, $lorna, 'Project Proposal', $this->files($this->pdf('Project Proposal: Reading Corner', [
+            'A reading corner for visiting students.',
+        ])), 'A reading corner for visiting students.');
+
+        // AI knowledge: the two oldest marked remarks approved; the rest wait.
+        $this->at(20);
+        foreach (AiKnowledge::orderBy('id')->limit(2)->get() as $entry) {
+            app(AiSettingsService::class)->approve($admin, $entry);
+        }
+    }
+
+    /**
+     * A demo account added by the Super Admin, or the one from an earlier run.
+     */
+    private function demoAccount(User $admin, string $email, string $name, string $role): User
+    {
+        $user = User::where('email', $email)->first()
+            ?? app(UserAccountService::class)->add($admin, $email, $name, Role::where('name', $role)->firstOrFail())['user'];
+        $user->forceFill(['password' => 'password', 'status' => User::STATUS_ACTIVE])->save();
+
+        return $user;
     }
 
     /**
@@ -316,9 +417,9 @@ class DemoSeeder extends Seeder
         return DocumentType::where('name', $name)->firstOrFail();
     }
 
-    private function review(Document $document, User $reviewer, string $action, string $remarks, ?User $l2 = null): void
+    private function review(Document $document, User $reviewer, string $action, string $remarks, ?User $l2 = null, bool $markForAi = false): void
     {
-        $this->workflow->review($document->fresh(), $reviewer, $action, $remarks, $l2?->id);
+        $this->workflow->review($document->fresh(), $reviewer, $action, $remarks, $l2?->id, $markForAi);
     }
 
     /**

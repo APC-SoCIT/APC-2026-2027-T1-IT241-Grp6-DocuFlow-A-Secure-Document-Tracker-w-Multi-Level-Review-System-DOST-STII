@@ -9,22 +9,29 @@ Capstone project — APC IT241, Group 6.
 
 ## Project Scope
 
-This working prototype follows the V8 use case descriptions:
+This working prototype follows the V8 use case descriptions and the ERD V3
+data model:
 
 | Use case | What works |
 |---|---|
-| **UC-01** Access DocuFlow | Log in, disabled accounts blocked, privacy notice, View Profile, Log Out (with confirmation), 60-minute session timeout |
+| **UC-01** Access DocuFlow | Log in, disabled accounts blocked (also mid-session), privacy notice, View Profile, Log Out (with confirmation), 60-minute session timeout |
 | **UC-02.1** Manage Documents | My documents, Review queue and All Documents, each with summary numbers; who sees what depends on the role |
 | **UC-02.2** Search Documents | Search by reference number, type, description or submitter; filter by status and Date Submitted |
 | **UC-02.3** View Document | Details, preview of every link or file, download, and the full history (remarks, revisions, system records) |
-| **UC-02.4** Submit Document | Submit 1–5 Google Workspace links or 1–5 files, duplicate check, resubmit, Cancel Submission, Mark Changes Completed |
-| **UC-02.5** Review Document | Return, Forward, Endorse, Approve, with TAT in working days and overdue reminders |
+| **UC-02.4** Submit Document | Submit 1–5 Google Docs, Sheets or Slides links or 1–5 files, duplicate check, resubmit, Cancel Submission, Mark Changes Completed |
+| **UC-02.5** Review Document | Return, Forward, Endorse, Approve, with TAT in working days, overdue marks and reminders |
+| **UC-03.1** View Audit Trail | Every recorded action with filters and details; Export to CSV or PDF |
+| **UC-03.2** User Accounts | Add Account, Edit, replace the Division Chief (L3) |
+| **UC-03.3** Assign User Role | Change Role, and Officer-in-Charge (OIC) periods |
+| **UC-03.4** Disable / Reactivate | With the account's waiting documents moved to a replacement or returned |
+| **UC-03.5** Holiday Calendar | Non-working days by year, and the working days |
+| **UC-03.6 / 03.7** AI Settings | Pending Review, Knowledge Base and Configuration; reviewers can mark their remarks for AI knowledge review |
 
 Not included yet: Sign in with Google, sending email (notifications are
-in-system; the ones meant to be emailed are already marked), AI features,
-Generate Report (PDF/Excel), and the admin pages (audit trail, user accounts,
-holiday calendar, settings). The audit log, holidays and settings are
-already recorded and used; only their admin pages are missing.
+in-system; the ones meant to be emailed are saved with email status
+"Pending"), the AI Assistant itself (AI Settings is ready for it, and
+"Turn On" says it cannot be reached), the Google Drive check for links, and
+Generate Report (PDF/Excel).
 
 ## Actors
 
@@ -34,23 +41,47 @@ already recorded and used; only their admin pages are missing.
 | **Immediate Supervisor (L1)** | Return, or Forward to a chosen Section Head (L2); submit their own documents (they start at Level 2) |
 | **Section Head (L2)** | Return, or Endorse to the Division Chief (L3); submit their own documents (they start at Level 3) |
 | **Division Chief (L3)** | Return, or Approve; sees every document that reached Level 3 in All Documents |
-| **Super Admin** | Sees every document in All Documents (each opening is recorded) |
+| **Super Admin** | Audit Trail, All Documents (each opening is recorded), User Accounts, Holiday Calendar and AI Settings |
 
 ## Main rules
 
-- **Reference number** `DOCTYPE-YYYY-NNNNN`, given on the first submission and
-  kept through every resubmission. A number given up (the type changed after
-  a cancellation) is never given out again.
+- **Reference number** `CODE-YYYY-NNNNN`, from a counter per document type
+  and year, given on the first submission and kept through every
+  resubmission. A number is never given out twice.
+- **Links:** only Google Docs, Sheets and Slides links
+  (`https://docs.google.com/document|spreadsheets|presentation/d/...`).
 - **First reviewer:** a Document Source's document starts at Level 1 with a
   chosen L1, an L1's at Level 2 with a chosen L2, an L2's at Level 3 with the
   Division Chief. A resubmission goes back to that first level and reviewer.
-- **TAT** counts working days (Monday to Thursday by default) from the day
-  after the document reaches the reviewer, skipping holidays, special
-  non-working days and work suspensions. More than 5 working days is
-  **Overdue**.
-- **Self-Review Restriction:** nobody reviews their own document.
-- Every submission and review is saved in one database transaction, and
-  recorded in the audit log.
+- **One person, one level:** nobody reviews their own document, and nobody
+  reviews the same version at two levels (also after a role change, a
+  replacement or as an OIC). If a document can only go to someone who
+  already reviewed it, the system returns it to its submitter.
+- **TAT** counts working days (Monday to Thursday unless changed in the
+  Holiday Calendar) from the day after the document reaches the reviewer,
+  skipping holidays, special non-working days and work suspensions. More
+  than 5 working days is **Overdue**, marked by the daily check.
+- **Officer-in-Charge:** while a reviewer has an OIC, their waiting and new
+  documents go to the OIC, except ones the OIC already reviewed at a lower
+  level.
+- Every change is saved in one database transaction and recorded in the
+  audit trail. Nothing is deleted except a removed holiday.
+
+## Database
+
+The tables follow the ERD V3 script (`docs/DocuFlow-ERD-V3-Script.sql`),
+column for column: `roles`, `users`, `document_types`, `documents`,
+`reference_counters`, `document_versions`, `attachments`,
+`review_assignments`, `reviews`, `oic_periods`, `notifications`,
+`audit_logs`, `ai_feedback`, `ai_suggestions`, `ai_knowledge`,
+`ai_settings`, `holidays` and `working_day_settings`.
+
+The only additions are Laravel's own tables (`sessions`, `cache`,
+`cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`) and two
+columns on `users`, `password` and `remember_token`, for email and password
+login until Sign in with Google is added. They are not business data, so
+they are not in the ERD. `php artisan docuflow:erd-check` lists every table
+with its columns, types and nullability, to compare with the script.
 
 ## Tech Stack
 
@@ -61,6 +92,7 @@ already recorded and used; only their admin pages are missing.
 | Styling | Tailwind CSS 4 + shadcn/ui, lucide icons |
 | Database | MySQL (SQLite works for local development) |
 | Document preview | Google Workspace `/preview` embeds and the browser's PDF viewer; Word and Excel files are downloaded |
+| PDF export | barryvdh/laravel-dompdf (the Audit Trail export) |
 | Hosting | Railway |
 
 ## Running it locally
@@ -70,7 +102,7 @@ composer install
 npm install
 cp .env.example .env
 php artisan key:generate
-php artisan migrate:fresh --seed   # accounts, holidays and, on a local database, the demo documents
+php artisan migrate:fresh --seed   # roles, document types, accounts, holidays and, on a local database, the demo data
 npm run dev                        # or: npm run build
 php artisan serve
 ```
@@ -82,8 +114,8 @@ Then open http://localhost:8000.
   some CLI installs (e.g. Herd Lite) stop at 2 MB.
 - The demo documents include Word and Excel files, so PHP needs the `zip`
   extension (in Laragon, remove the `;` before `extension=zip` in php.ini).
-- Reset the demo documents at any time (this deletes all documents):
-  `php artisan db:seed --class=DemoSeeder`
+- Reset the demo data at any time (this deletes all documents and the audit
+  trail): `php artisan db:seed --class=DemoSeeder`
 - Tests: `php artisan test`
 
 ### Demo accounts
@@ -100,38 +132,52 @@ All passwords are `password`.
 | `l3@docuflow.test` | Division Chief (L3) (RomeoJr Albeza) |
 | `superadmin@docuflow.test` | Primary Super Admin |
 | `backupadmin@docuflow.test` | Backup Super Admin (disabled: shows the blocked-login message) |
+| `lorna@docuflow.test` | Immediate Supervisor (L1) (Lorna Reyes), with an OIC (demo data) |
+| `miguel@docuflow.test` | Section Head (L2) (Miguel Santos), disabled (demo data) |
 
 The demo documents cover every status, an L1's and an L2's own documents,
 a resubmission, an overdue review at each level, several PDFs, several
-links, a duplicate warning and a cancelled submission.
+links, a duplicate warning, a cancelled submission and a corrected one. The
+admin side has an ended and an open OIC period, a disabled account whose
+documents were moved or returned by the system, an added holiday,
+working-day changes, and pending and approved AI knowledge entries.
 
-### Overdue reminders (the scheduler)
+Accounts added in User Accounts have no password: they can only sign in
+once Sign in with Google is added.
 
-`php artisan docuflow:overdue-reminders` reminds the reviewer and the
-submitter (and the Division Chief at Level 2) about every review overdue by
-more than 5 working days. It runs every day at 08:00 Philippine time, only
-on working days, and never sends anyone two reminders for the same document
-on the same day. Laravel's scheduler must run every minute for that:
+### The scheduler
+
+- `php artisan docuflow:overdue-reminders` marks which documents are
+  overdue, then reminds the reviewer and the submitter (and, at Level 2, the
+  Division Chief or their OIC) about every review overdue by more than 5
+  working days. It runs every day at 08:00 Philippine time, sends reminders
+  only on working days, and never twice for the same document on the same day.
+- `php artisan docuflow:preload-holidays {year?}` adds the fixed-date
+  regular holidays of a year (next year by default). It runs every December 1.
+
+Laravel's scheduler must run every minute for that:
 
 ```bash
 php artisan schedule:run      # every minute (cron, or a Railway cron service)
 php artisan schedule:work     # or keep this running while developing
 ```
 
-You can also run the command by hand at any time.
+You can also run the commands by hand at any time.
 
 ## Deploying to Railway
 
 - Each deploy runs `php artisan migrate --force`.
-- After the first deploy (or a fresh database), seed the accounts and
-  holidays: `php artisan db:seed --force`. Add the demo documents with
-  `php artisan db:seed --class=DemoSeeder --force` (it replaces all documents).
-- Environment variables: `SESSION_LIFETIME=60`, and
-  `DOCUFLOW_GOOGLE_ACCOUNT` (the account submitters share Google files with).
+- After the first deploy (or a fresh database), seed the roles, document
+  types, accounts and holidays: `php artisan db:seed --force`. Add the demo
+  data with `php artisan db:seed --class=DemoSeeder --force` (it replaces all
+  documents and the audit trail).
+- Environment variables: `SESSION_LIFETIME=60`, `DOCUFLOW_GOOGLE_ACCOUNT`
+  (the account submitters share Google files with), and `DOCUFLOW_AI_URL`
+  (the AI Assistant's address; empty until it exists).
 - `storage/app/private` needs a persistent volume, or uploaded files
   disappear on every redeploy.
 - Add a cron service that runs `php artisan schedule:run` every minute for
-  the overdue reminders.
+  the overdue check and the holiday preload.
 - PHP must accept 10 MB uploads (see above).
 
 ## Project Structure
@@ -143,40 +189,58 @@ backend live in one project rather than two separate apps.
 ```
 app/
   Http/Controllers/          Backend: request handling
-    SubmissionController.php     submit, resubmit, cancel, correct, mark changes completed
-    ReviewController.php         Return / Forward / Endorse / Approve
-    DocumentController.php       lists, All Documents, search, document page, downloads
-    NotificationController.php   in-system notifications
-    ProfileController.php        View Profile
+    SubmissionController.php       submit, resubmit, cancel, correct, mark changes completed
+    ReviewController.php           Return / Forward / Endorse / Approve
+    DocumentController.php         lists, All Documents, search, document page, downloads
+    NotificationController.php     in-system notifications
+    ProfileController.php          View Profile
+    AuditTrailController.php       Audit Trail and its export (Super Admin)
+    UserAccountController.php      User Accounts, roles, disable/reactivate, OIC (Super Admin)
+    HolidayCalendarController.php  Holiday Calendar and working days (Super Admin)
+    AiSettingsController.php       AI Settings (Super Admin)
   Http/Middleware/
-    NoticeExpiredSession.php     "Your session has expired."
+    NoticeExpiredSession.php       "Your session has expired."
+    EnsureAccountIsActive.php      signs out an account disabled mid-session
+    EnsureSuperAdmin.php           the admin pages are for the Super Admin only
   Services/                  Backend: business logic
-    WorkflowService.php          routing between levels, reference numbers, cancelling
-    TatService.php               TAT in working days, the Overdue check
-    DashboardService.php         the summary numbers
-    AttachmentService.php        links and uploaded files
-    DuplicateCheckService.php    possible duplicates, "nothing changed"
-    NotificationService.php      in-system notifications
-    AuditService.php             the audit log
-    OverdueReminderService.php   daily overdue reminders
-  Console/Commands/          docuflow:overdue-reminders
-  Models/                    User, Document, DocumentRevision, Attachment, Review,
-                             Notification, AuditLog, Holiday, Setting
-config/docuflow.php        the DocuFlow Google account
+    WorkflowService.php            submit, resubmit, cancel, correct, review decisions
+    AssignmentService.php          giving a document to a reviewer; who may review it
+    ReferenceNumberService.php     reference numbers from the counters
+    ReviewerTransferService.php    moving or returning a reviewer's waiting documents
+    DivisionChiefService.php       replacing the Division Chief (L3)
+    UserAccountService.php         adding and editing accounts
+    AccountStatusService.php       disabling and reactivating accounts
+    RoleChangeService.php          changing roles
+    OicService.php                 Officer-in-Charge periods
+    TatService.php                 TAT in working days
+    OverdueService.php             the overdue marks
+    OverdueReminderService.php     daily overdue reminders
+    HolidayService.php             Holiday Calendar and working days
+    AiSettingsService.php          AI knowledge entries and the AI Assistant settings
+    AuditTrailService.php          Audit Trail filters and exports
+    DashboardService.php           the summary numbers
+    AttachmentService.php          links and uploaded files
+    DuplicateCheckService.php      possible duplicates, "nothing changed"
+    NotificationService.php        notifications
+    AuditService.php               the audit trail
+  Console/Commands/          docuflow:overdue-reminders, docuflow:preload-holidays, docuflow:erd-check
+  Models/                    one per ERD table
+config/docuflow.php        the DocuFlow Google account, the AI Assistant's address
 database/
-  migrations/              database tables
-  seeders/                 accounts, holidays, demo documents
+  migrations/              one migration per ERD table
+  seeders/                 roles, document types, working days, AI settings, accounts, holidays, demo data
 routes/
   web.php                  every URL in the app
-  console.php              the daily schedule
+  console.php              the daily and yearly schedule
 resources/
   js/                      Frontend (React)
-    Pages/                   one component per screen (Documents/, Reviews/, Profile/, Auth/)
+    Pages/                   one component per screen (Documents/, Reviews/, Admin/, Profile/, Auth/)
     Components/              shared pieces (tables, preview, review panel, summary tiles)
     Components/ui/           design-system primitives (button, input, card, ...)
     Layouts/                 sidebar layout and login layout
   css/app.css              design tokens (colors) and Tailwind
   views/app.blade.php      the single HTML shell the React app mounts into
+  views/pdf/               the Audit Trail PDF export
 tests/Feature/             automated tests (php artisan test)
-docs/                      course deliverables (diagrams, meeting minutes, reports)
+docs/                      course deliverables (ERD script, diagrams, meeting minutes, reports)
 ```

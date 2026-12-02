@@ -10,8 +10,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class AiSuggestion extends Model
 {
     public const RESPONSE_ACCEPT = 'Accept';
+
     public const RESPONSE_MODIFY = 'Modify';
+
     public const RESPONSE_DISREGARD = 'Disregard';
+
     public const RESPONSE_FLAG = 'Flag';
 
     public $timestamps = false;

@@ -26,16 +26,24 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class ReviewAssignment extends Model
 {
     public const END_DECIDED = 'Decided';
+
     public const END_ROLE_CHANGED = 'Role changed';
+
     public const END_ACCOUNT_DISABLED = 'Account disabled';
+
     public const END_NEW_DIVISION_CHIEF = 'New Division Chief';
+
     public const END_OIC_STARTED = 'OIC started';
+
     public const END_OIC_ENDED = 'OIC ended';
+
     public const END_RETURNED_BY_SYSTEM = 'Returned by system';
+
     public const END_CANCELLED = 'Cancelled';
 
     // New = assigned but not opened yet; Ongoing = opened, no decision yet.
     public const STATE_NEW = 'New';
+
     public const STATE_ONGOING = 'Ongoing';
 
     public $timestamps = false;
