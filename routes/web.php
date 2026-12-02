@@ -71,6 +71,8 @@ Route::middleware('auth')->group(function () {
     Route::middleware('super_admin')->group(function () {
         Route::get('/audit-trail', [AuditTrailController::class, 'index'])
             ->name('audit-trail.index');
+        Route::get('/audit-trail/export', [AuditTrailController::class, 'export'])
+            ->name('audit-trail.export');
         Route::get('/users', [UserAccountController::class, 'index'])
             ->name('users.index');
         Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])

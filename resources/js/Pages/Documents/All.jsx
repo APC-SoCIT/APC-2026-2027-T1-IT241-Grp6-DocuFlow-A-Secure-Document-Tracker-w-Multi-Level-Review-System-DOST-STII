@@ -1,41 +1,12 @@
 import DocumentTable from '@/Components/DocumentTable';
 import SummaryCards from '@/Components/SummaryCards';
-import { dropdownProps, optionClassName } from '@/Components/SelectOptions';
+import FilterSelect from '@/Components/FilterSelect';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/Components/ui/select';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, router, usePage } from '@inertiajs/react';
 import { XIcon } from 'lucide-react';
-
-// shadcn's Select can't hold an empty value, so "any" stands for no filter.
-const ANY = 'any';
-
-function FilterSelect({ id, label, value, onChange, anyLabel, options }) {
-    return (
-        <div className="grid gap-1.5">
-            <Label htmlFor={id} className="text-xs text-muted-foreground">
-                {label}
-            </Label>
-            <Select value={value || ANY} onValueChange={(next) => onChange(next === ANY ? '' : next)}>
-                <SelectTrigger id={id} className="w-full">
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent {...dropdownProps}>
-                    <SelectItem value={ANY} className={optionClassName}>
-                        {anyLabel}
-                    </SelectItem>
-                    {Object.entries(options).map(([optionValue, optionLabel]) => (
-                        <SelectItem key={optionValue} value={optionValue} className={optionClassName}>
-                            {optionLabel}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </div>
-    );
-}
 
 /**
  * Filters, applied as they change: a month or a Date Submitted range (one
