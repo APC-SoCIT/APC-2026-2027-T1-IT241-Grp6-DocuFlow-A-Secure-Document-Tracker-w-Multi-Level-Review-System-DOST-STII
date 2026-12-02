@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\AiKnowledge;
+use App\Models\Holiday;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,12 +50,24 @@ class AdminAccessTest extends TestCase
         foreach (['source@docuflow.test', 'l1@docuflow.test', 'l2@docuflow.test', 'l3@docuflow.test'] as $email) {
             $user = $this->user($email);
             foreach ($adminRoutes as $route) {
-                // Any id: the check happens before the record is looked up.
-                $url = url(preg_replace('/\{[^}]+\}/', (string) $user->id, $route->uri()));
+                // A real record for each parameter, so only the role decides.
+                $url = url(preg_replace_callback('/\{([^}]+)\}/', fn ($m) => (string) match ($m[1]) {
+                    'holiday' => Holiday::value('id'),
+                    'knowledge' => $this->knowledgeId(),
+                    default => $user->id,
+                }, $route->uri()));
                 $method = strtolower($route->methods()[0]);
                 $this->actingAs($user)->{$method}($url)->assertForbidden();
             }
         }
+    }
+
+    /**
+     * An AI knowledge entry for the routes that need one.
+     */
+    private function knowledgeId(): int
+    {
+        return AiKnowledge::value('id') ?? 1;
     }
 
     public function test_a_disabled_account_is_signed_out_on_its_next_action(): void

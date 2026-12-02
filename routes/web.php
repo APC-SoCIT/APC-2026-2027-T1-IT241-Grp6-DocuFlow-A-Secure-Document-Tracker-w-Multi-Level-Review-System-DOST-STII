@@ -87,6 +87,14 @@ Route::middleware('auth')->group(function () {
             ->name('users.role');
         Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])
             ->name('holiday-calendar.index');
+        Route::post('/holiday-calendar', [HolidayCalendarController::class, 'store'])
+            ->name('holiday-calendar.store');
+        Route::put('/holiday-calendar/{holiday}', [HolidayCalendarController::class, 'update'])
+            ->name('holiday-calendar.update');
+        Route::delete('/holiday-calendar/{holiday}', [HolidayCalendarController::class, 'destroy'])
+            ->name('holiday-calendar.destroy');
+        Route::post('/working-days', [HolidayCalendarController::class, 'workingDays'])
+            ->name('working-days.update');
         Route::get('/ai-settings', [AiSettingsController::class, 'index'])
             ->name('ai-settings.index');
     });
