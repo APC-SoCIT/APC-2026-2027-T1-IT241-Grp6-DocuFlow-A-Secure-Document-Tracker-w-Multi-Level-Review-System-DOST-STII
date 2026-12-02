@@ -1,0 +1,124 @@
+@startuml Code_Diagram_Dashboard_Search_View
+
+title Code Diagram - Dashboard, Search & View Documents
+
+
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam rectangle {
+    BackgroundColor #F7F9FC
+    BorderColor #5B7DB1
+}
+skinparam database {
+    BackgroundColor #EEF7EE
+    BorderColor #6A9F6A
+}
+skinparam cloud {
+    BackgroundColor #FFF6E5
+    BorderColor #C9A253
+}
+skinparam arrowColor #3F5F8F
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+
+actor "Document Source /\nImmediate Supervisor (L1) /\nSection Head (L2) /\nDivision Chief (L3) /\nSuper Admin" as user
+
+
+rectangle "DocuFlow Authentication" as authGroup {
+    rectangle "<b>Login.jsx</b>\nwindow.location.href = '/auth/google'\nSign in with Google button and the privacy notice\n(no email or password fields)" as loginPage
+    rectangle "<b>GoogleAuthController</b>\nredirect() / callback()\nLaravel Socialite sign-in; checks the account is active,\nsyncs the name and photo, starts the session" as authController
+}
+
+
+rectangle "DocuFlow Frontend - Manage Documents (React)" as frontend {
+    rectangle "<b>AppLayout.jsx</b>\nSidebar by role: My Documents, Review Queue,\nAll Documents, Submit Document; search bar\n(Super Admin: Audit Trail, All Documents, ...)" as layout
+    rectangle "<b>MyDocuments.jsx</b>\naxios.get('/api/dashboard/my-documents')\nStatus counts and the list of my documents" as myDocs
+    rectangle "<b>ReviewQueue.jsx</b>\naxios.get('/api/dashboard/review-queue')\nNew, Ongoing, and Pending counts and the\nassigned documents, including OIC ones" as reviewQueue
+    rectangle "<b>AllDocuments.jsx</b>\naxios.get('/api/dashboard/all-documents')\nDivision Chief (L3) and Super Admin:\ncounts and list with status, type, and\nDate Submitted filters" as allDocs
+    rectangle "<b>GenerateReportButton.jsx</b>\naxios.get('/api/dashboard/report')\nPDF or Excel of the summary being viewed;\nin All Documents, also the Document Status\nor Turnaround Time Report" as reportButton
+    rectangle "<b>SearchPanel.jsx</b>\naxios.get('/api/search')\nRecent documents, results as they type,\nand See all results" as searchPanel
+    rectangle "<b>NotificationsBell.jsx</b>\naxios.get('/api/notifications')\nUnread count; opens the document" as bell
+    rectangle "<b>Documents/Show.jsx</b>\naxios.get('/api/documents/{id}')\nDetails, review remarks history with\nsystem-generated records, and\nrevision history (read-only)" as showPage
+    rectangle "<b>RevisionHistory.jsx</b>\nOriginal submission first;\nopens a previous revision" as history
+    rectangle "<b>AttachmentList.jsx</b>\naxios.get('/api/documents/{id}/files/{file}')\nPDF preview, Word and Excel Download,\nGoogle Workspace preview with\nOpen in Google Workspace" as attachments
+}
+
+
+rectangle "DocuFlow Backend - Laravel" as backend {
+    rectangle "<b>routes/api.php</b>\nauth:sanctum + check.access\nEvery request goes through CheckAccess" as routes
+    rectangle "<b>CheckAccess</b> (middleware)\nhandle()\n60-minute timeout; role, ownership, reviewer\nor OIC assignment; Super Admin: all documents" as checkAccess
+    rectangle "<b>DashboardController</b>\nmyDocuments() / reviewQueue()\nallDocuments() / report()" as dashboardController
+    rectangle "<b>SearchController</b>\nindex()\nReference number, type, description, or\nsubmitter's name; status and date filters" as searchController
+    rectangle "<b>DocumentController</b>\nshow() / revision() / download()\nRecords each document the\nSuper Admin opens" as documentController
+    rectangle "<b>NotificationController</b>\nindex() / markRead()\nIn-system notifications of the account" as notificationController
+    rectangle "<b>TatService</b>\ncurrentTat() / averageTat()\nWorking days from the setting (Monday to\nThursday by default), without non-working days" as tatService
+    rectangle "<b>ReportGenerator</b>\ndashboardReport()\nPDF or Excel: Dashboard Summary,\nDocument Status, or Turnaround Time" as reportGenerator
+    rectangle "<b>DocumentFileService</b>\nopen() / download()\nOpens files only after an access check" as fileService
+    rectangle "<b>AuditLogService</b>\nrecord()\nFile and report downloads, and\ndocuments the Super Admin opens" as auditService
+    rectangle "<b>Document</b> (model)\nscopeVisibleTo() / isVisibleTo()\nOnly the documents the role may see\n(L3: reached Level 3; Super Admin: all)" as documentModel
+}
+
+
+database "MySQL Database\ndocuments, revisions, reviews,\nnotifications, holidays and working days,\naudit logs" as mysql
+database "Uploaded File Storage\nPDF, DOCX, and XLSX files" as storage
+cloud "Google Workspace\nSign in with Google,\nGoogle Workspace file previews" as google
+
+
+' Sign in
+user --> loginPage
+loginPage --> authController : GET /auth/google
+authController --> google
+authController --> layout : Session started
+
+' Frontend
+layout --> myDocs
+layout --> reviewQueue
+layout --> allDocs
+layout --> searchPanel
+layout --> bell
+myDocs --> reportButton
+reviewQueue --> reportButton
+allDocs --> reportButton
+reviewQueue --> showPage
+allDocs --> showPage
+searchPanel --> showPage
+bell --> showPage
+showPage --> history
+showPage --> attachments
+attachments --> google : Preview
+
+' Frontend to backend (each box shows its own API call)
+myDocs --> routes
+reviewQueue --> routes
+allDocs --> routes
+reportButton --> routes
+searchPanel --> routes
+bell --> routes
+showPage --> routes
+attachments --> routes
+
+' Backend
+routes --> checkAccess
+checkAccess --> dashboardController
+checkAccess --> searchController
+checkAccess --> documentController
+checkAccess --> notificationController
+dashboardController --> tatService
+dashboardController --> reportGenerator
+dashboardController --> auditService
+dashboardController --> documentModel
+searchController --> documentModel
+documentController --> documentModel
+documentController --> fileService
+documentController --> auditService
+documentModel --> mysql
+notificationController --> mysql
+tatService --> mysql
+auditService --> mysql
+fileService --> storage
+
+@enduml
