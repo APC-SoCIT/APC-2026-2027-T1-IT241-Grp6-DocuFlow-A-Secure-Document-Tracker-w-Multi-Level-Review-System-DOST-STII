@@ -44,6 +44,7 @@ import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeftIcon,
+    CalendarDaysIcon,
     ChevronsUpDownIcon,
     ClipboardCheckIcon,
     FilePlusIcon,
@@ -53,7 +54,10 @@ import {
     OctagonXIcon,
     PanelLeftCloseIcon,
     PanelLeftOpenIcon,
+    ScrollTextIcon,
+    SettingsIcon,
     UserIcon,
+    UsersIcon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -69,6 +73,10 @@ const NAV_ITEMS = {
     'documents.index': { label: 'My documents', icon: FolderOpenIcon },
     'documents.create': { label: 'Submit document', icon: FilePlusIcon },
     'documents.all': { label: 'All Documents', icon: FilesIcon },
+    'audit-trail.index': { label: 'Audit Trail', icon: ScrollTextIcon },
+    'users.index': { label: 'User Accounts', icon: UsersIcon },
+    'holiday-calendar.index': { label: 'Holiday Calendar', icon: CalendarDaysIcon },
+    'ai-settings.index': { label: 'AI Settings', icon: SettingsIcon },
 };
 
 function readSidebarExpanded() {

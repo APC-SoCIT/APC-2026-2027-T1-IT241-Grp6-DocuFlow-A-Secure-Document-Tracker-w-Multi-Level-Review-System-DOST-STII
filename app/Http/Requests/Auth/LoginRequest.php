@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Auth;
 
+use App\Http\Middleware\EnsureAccountIsActive;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\AuditService;
@@ -62,8 +63,8 @@ class LoginRequest extends FormRequest
 
             throw ValidationException::withMessages([
                 'email' => $user->isSuperAdmin()
-                    ? 'Your account is disabled. Please contact DOST-STII IT.'
-                    : 'Your account is disabled. Please contact the Super Admin.',
+                    ? EnsureAccountIsActive::SUPER_ADMIN_DISABLED
+                    : EnsureAccountIsActive::DISABLED,
             ]);
         }
 

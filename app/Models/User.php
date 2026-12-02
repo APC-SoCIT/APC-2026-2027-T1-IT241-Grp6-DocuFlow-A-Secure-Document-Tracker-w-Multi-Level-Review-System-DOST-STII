@@ -78,6 +78,11 @@ class User extends Authenticatable
 
     public function roleName(): ?string
     {
+        // The loaded role follows a role_id changed since it was loaded.
+        if ($this->relationLoaded('role') && $this->getRelation('role')?->id !== $this->role_id) {
+            $this->unsetRelation('role');
+        }
+
         return $this->role?->name;
     }
 
@@ -163,19 +168,19 @@ class User extends Authenticatable
             Role::DOCUMENT_SOURCE => ['documents.index', 'documents.create'],
             Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD => ['reviews.index', 'documents.index', 'documents.create'],
             Role::DIVISION_CHIEF => ['reviews.index', 'documents.index', 'documents.all'],
-            Role::SUPER_ADMIN => ['documents.all'],
+            Role::SUPER_ADMIN => ['audit-trail.index', 'documents.all', 'users.index', 'holiday-calendar.index', 'ai-settings.index'],
             default => [],
         };
     }
 
     /**
      * Where this account lands after login: My documents, Review queue, or
-     * All Documents for the Super Admin.
+     * the Audit Trail for the Super Admin.
      */
     public function homeRoute(): string
     {
         return match (true) {
-            $this->isSuperAdmin() => 'documents.all',
+            $this->isSuperAdmin() => 'audit-trail.index',
             $this->isReviewer() => 'reviews.index',
             default => 'documents.index',
         };

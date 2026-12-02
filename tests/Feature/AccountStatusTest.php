@@ -81,15 +81,15 @@ class AccountStatusTest extends TestCase
         $this->assertTrue(Schema::hasColumns('users', ['role_id', 'full_name', 'status', 'super_admin_type', 'last_login_at', 'profile_photo_url']));
     }
 
-    public function test_super_admin_logs_in_and_lands_on_all_documents(): void
+    public function test_super_admin_logs_in_and_lands_on_the_audit_trail(): void
     {
         $this->login('superadmin@docuflow.test')->assertRedirect(route('dashboard', absolute: false));
         $this->assertAuthenticatedAs($this->superAdmin);
 
-        $this->get(route('dashboard'))->assertRedirect(route('documents.all'));
-        $this->get(route('documents.all'))
+        $this->get(route('dashboard'))->assertRedirect(route('audit-trail.index'));
+        $this->get(route('audit-trail.index'))
             ->assertOk()
-            ->assertInertia(fn (AssertableInertia $page) => $page->component('Documents/All'));
+            ->assertInertia(fn (AssertableInertia $page) => $page->component('Admin/AuditTrail'));
     }
 
     public function test_disabled_backup_super_admin_is_told_to_contact_dost_stii_it(): void
@@ -124,7 +124,7 @@ class AccountStatusTest extends TestCase
         $this->assertSame('reviews.index', $this->l1->homeRoute());
         $this->assertSame('reviews.index', $this->l2->homeRoute());
         $this->assertSame('reviews.index', $this->l3->homeRoute());
-        $this->assertSame('documents.all', $this->superAdmin->homeRoute());
+        $this->assertSame('audit-trail.index', $this->superAdmin->homeRoute());
     }
 
     public function test_only_the_division_chief_and_the_super_admin_can_open_all_documents(): void
@@ -145,9 +145,9 @@ class AccountStatusTest extends TestCase
         $this->assertFalse($this->superAdmin->isReviewer());
 
         $this->actingAs($this->superAdmin)->get(route('documents.create'))
-            ->assertRedirect(route('documents.all'));
+            ->assertRedirect(route('audit-trail.index'));
         $this->actingAs($this->superAdmin)->get(route('reviews.index'))
-            ->assertRedirect(route('documents.all'))
+            ->assertRedirect(route('audit-trail.index'))
             ->assertSessionHas('error', 'Only reviewers have a Review queue.');
     }
 

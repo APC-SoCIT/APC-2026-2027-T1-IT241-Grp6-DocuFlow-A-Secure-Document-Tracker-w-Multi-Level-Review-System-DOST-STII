@@ -1,10 +1,14 @@
 <?php
 
+use App\Http\Controllers\AiSettingsController;
+use App\Http\Controllers\AuditTrailController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\HolidayCalendarController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SubmissionController;
+use App\Http\Controllers\UserAccountController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -62,6 +66,18 @@ Route::middleware('auth')->group(function () {
         ->name('notifications.read-all');
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'read'])
         ->name('notifications.read');
+
+    // The admin side: Super Admin only.
+    Route::middleware('super_admin')->group(function () {
+        Route::get('/audit-trail', [AuditTrailController::class, 'index'])
+            ->name('audit-trail.index');
+        Route::get('/users', [UserAccountController::class, 'index'])
+            ->name('users.index');
+        Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])
+            ->name('holiday-calendar.index');
+        Route::get('/ai-settings', [AiSettingsController::class, 'index'])
+            ->name('ai-settings.index');
+    });
 });
 
 require __DIR__.'/auth.php';

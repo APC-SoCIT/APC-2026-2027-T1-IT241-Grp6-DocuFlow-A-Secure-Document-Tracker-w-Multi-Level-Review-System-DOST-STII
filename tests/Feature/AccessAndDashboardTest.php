@@ -108,7 +108,7 @@ class AccessAndDashboardTest extends TestCase
         $this->assertSame(['reviews.index', 'documents.index', 'documents.create'], $sections($this->l1));
         $this->assertSame(['reviews.index', 'documents.index', 'documents.create'], $sections($this->l2));
         $this->assertSame(['reviews.index', 'documents.index', 'documents.all'], $sections($this->l3));
-        $this->assertSame(['documents.all'], $sections($this->superAdmin));
+        $this->assertSame(['audit-trail.index', 'documents.all', 'users.index', 'holiday-calendar.index', 'ai-settings.index'], $sections($this->superAdmin));
     }
 
     public function test_the_l3_cannot_open_a_level_1_document_but_it_counts_in_all_documents(): void
