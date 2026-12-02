@@ -34,6 +34,7 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        $request->user()->forceFill(['last_login_at' => now()])->save();
         $audit->record(AuditLog::LOGIN, $request->user());
         NoticeExpiredSession::rememberSignIn($request->user());
 

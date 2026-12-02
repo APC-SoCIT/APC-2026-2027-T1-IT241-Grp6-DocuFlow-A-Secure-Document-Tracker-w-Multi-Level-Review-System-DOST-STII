@@ -79,7 +79,7 @@ class SearchTest extends TestCase
         $this->assertSame([$bySofia->reference_number], $this->found($this->search($this->l2, ['search' => 'Sofia'])));
         $this->assertSame(
             collect([$memo, $report])->pluck('reference_number')->sort()->values()->all(),
-            $this->found($this->search($this->superAdmin, ['search' => $this->source->name])),
+            $this->found($this->search($this->superAdmin, ['search' => $this->source->full_name])),
         );
         $this->assertSame('Documents', $this->search($this->source, ['search' => 'memo'])->json('title'));
     }

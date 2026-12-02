@@ -24,11 +24,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class Attachment extends Model
 {
     public const KIND_LINK = 'Link';
+
     public const KIND_FILE = 'File';
 
     public const CHECK_CHECKED = 'Checked';
+
     public const CHECK_NOT_SHARED = 'Not shared';
+
     public const CHECK_UNREADABLE = 'Unreadable';
+
     public const CHECK_GOOGLE_UNREACHABLE = 'Google unreachable';
 
     public $timestamps = false;
@@ -67,6 +71,21 @@ class Attachment extends Model
         return preg_match('#/d/([\w-]+)#', $url, $m) || preg_match('#[?&]id=([\w-]+)#', $url, $m)
             ? $m[1]
             : null;
+    }
+
+    /**
+     * What the duplicate check compares: an uploaded file's SHA-256 hash, or
+     * the Google file ID in a link. Null when unknown.
+     *
+     * @param  array<string, mixed>|null  $row  An attachment row not saved yet; this attachment when null.
+     */
+    public function duplicateKey(?array $row = null): ?string
+    {
+        $row ??= $this->attributesToArray();
+
+        return ($row['kind'] ?? null) === self::KIND_LINK
+            ? self::googleFileIdFrom((string) ($row['link_url'] ?? ''))
+            : ($row['content_hash'] ?? null);
     }
 
     /**

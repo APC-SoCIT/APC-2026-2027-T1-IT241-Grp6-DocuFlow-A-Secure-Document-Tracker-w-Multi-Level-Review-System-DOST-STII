@@ -71,8 +71,8 @@ class OverdueRemindersTest extends TestCase
     {
         return Notification::where('document_id', $document->id)
             ->where('message', 'like', '%is overdue for review%')
-            ->orderBy('user_id')
-            ->pluck('user_id')
+            ->orderBy('receiver_id')
+            ->pluck('receiver_id')
             ->all();
     }
 
@@ -95,7 +95,7 @@ class OverdueRemindersTest extends TestCase
         $this->assertSame($this->ids($this->l1, $this->source), $this->remindedFor($document));
         $this->assertSame(
             "{$document->reference_number} is overdue for review (6 working days).",
-            Notification::where('user_id', $this->l1->id)->where('message', 'like', '%overdue%')->value('message'),
+            Notification::where('receiver_id', $this->l1->id)->where('message', 'like', '%overdue%')->value('message'),
         );
 
         // Running it again the same day sends nothing new.

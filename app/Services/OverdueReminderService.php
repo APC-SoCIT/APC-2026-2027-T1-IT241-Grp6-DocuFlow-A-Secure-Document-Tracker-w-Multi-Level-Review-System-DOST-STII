@@ -13,51 +13,44 @@ use Illuminate\Support\Carbon;
  */
 class OverdueReminderService
 {
-    private const TIMEZONE = 'Asia/Manila';
-
     public function __construct(
         private TatService $tat,
         private NotificationService $notifications,
+        private OverdueService $overdue,
     ) {}
 
     /**
-     * Send today's reminders. Returns how many were sent (0 on a day that
-     * isn't a working day).
+     * Mark which documents are overdue, then send today's reminders.
+     * Returns how many reminders were sent (0 on a day that isn't a working day).
      */
     public function sendDue(?Carbon $now = null): int
     {
         $now ??= now();
+        $this->overdue->refreshFlags($now);
         if (! $this->tat->isWorkingDay($now)) {
             return 0;
         }
 
-        $startOfToday = $now->copy()->setTimezone(self::TIMEZONE)->startOfDay()->utc();
+        $startOfToday = $now->copy()->setTimezone(TatService::TIMEZONE)->startOfDay()->utc();
         $sent = 0;
 
-        $pending = Document::whereIn('status', [Document::STATUS_PENDING_L1, Document::STATUS_PENDING_L2, Document::STATUS_PENDING_L3])
-            ->whereNotNull('assigned_at')
-            ->orderBy('id')
-            ->get();
-
-        foreach ($pending as $document) {
-            $days = $this->tat->workingDaysSinceAssignment($document, $now);
-            if ($days <= TatService::OVERDUE_AFTER_DAYS) {
-                continue;
-            }
-
+        $overdue = Document::where('is_overdue', true)->with('openAssignment')->orderBy('id')->get();
+        foreach ($overdue as $document) {
+            $assignment = $document->openAssignment;
+            $days = $this->tat->tatFor($assignment, $now);
             $message = "{$document->reference_number} is overdue for review ({$days} working days).";
 
             foreach ($this->recipientsFor($document) as $userId) {
-                $alreadyToday = Notification::where('user_id', $userId)
+                $alreadyToday = Notification::where('receiver_id', $userId)
                     ->where('document_id', $document->id)
-                    ->where('message', 'like', "{$document->reference_number} is overdue for review%")
+                    ->where('type', Notification::TYPE_OVERDUE)
                     ->where('created_at', '>=', $startOfToday)
                     ->exists();
                 if ($alreadyToday) {
                     continue;
                 }
 
-                $this->notifications->notify($userId, $document, $message, email: true);
+                $this->notifications->notify($userId, Notification::TYPE_OVERDUE, $message, $document, Notification::CHANNEL_BOTH);
                 $sent++;
             }
         }
@@ -66,18 +59,18 @@ class OverdueReminderService
     }
 
     /**
-     * Level 1: the reviewer and the submitter. Level 2: the reviewer, the
-     * submitter and the Division Chief (L3). Level 3: the Division Chief (the
-     * reviewer) and the submitter.
+     * The reviewer holding it and the submitter. At Level 2 also the
+     * Division Chief (L3), or their OIC while an OIC period is open.
      *
      * @return list<int>
      */
     private function recipientsFor(Document $document): array
     {
-        $ids = [$document->assigned_reviewer_id, $document->submitted_by];
+        $assignment = $document->openAssignment;
+        $ids = [$assignment->reviewer_id, $document->submitter_id];
 
-        if ($document->current_review_level === 2) {
-            $ids[] = User::active()->where('role', User::ROLE_L3)->orderBy('id')->value('id');
+        if ($assignment->review_level === 2 && ($chief = User::activeDivisionChief())) {
+            $ids[] = $chief->currentOic()?->id ?? $chief->id;
         }
 
         return array_values(array_unique(array_filter($ids)));

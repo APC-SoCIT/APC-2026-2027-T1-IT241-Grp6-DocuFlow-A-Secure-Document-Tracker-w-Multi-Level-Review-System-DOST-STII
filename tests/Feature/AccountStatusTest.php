@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Document;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -57,24 +58,27 @@ class AccountStatusTest extends TestCase
     public function test_seeder_creates_the_primary_and_disabled_backup_super_admin(): void
     {
         $this->assertTrue($this->superAdmin->isSuperAdmin());
-        $this->assertTrue($this->superAdmin->is_active);
+        $this->assertTrue($this->superAdmin->isActive());
         $this->assertSame(User::SUPER_ADMIN_PRIMARY, $this->superAdmin->super_admin_type);
 
         $backup = User::where('email', 'backupadmin@docuflow.test')->firstOrFail();
         $this->assertTrue($backup->isSuperAdmin());
-        $this->assertFalse($backup->is_active);
+        $this->assertFalse($backup->isActive());
+        $this->assertSame(User::STATUS_DISABLED, $backup->status);
         $this->assertSame(User::SUPER_ADMIN_BACKUP, $backup->super_admin_type);
 
         // Everyone else is active and has no Super Admin type.
-        $this->assertSame(0, User::whereNot('role', User::ROLE_SUPER_ADMIN)
-            ->where(fn ($q) => $q->where('is_active', false)->orWhereNotNull('super_admin_type'))
+        $this->assertSame(0, User::whereDoesntHave('role', fn ($q) => $q->where('name', Role::SUPER_ADMIN))
+            ->where(fn ($q) => $q->where('status', User::STATUS_DISABLED)->orWhereNotNull('super_admin_type'))
             ->count());
     }
 
-    public function test_the_section_column_is_gone(): void
+    public function test_users_have_the_erd_account_columns(): void
     {
         $this->assertFalse(Schema::hasColumn('users', 'section'));
-        $this->assertTrue(Schema::hasColumns('users', ['is_active', 'super_admin_type']));
+        $this->assertFalse(Schema::hasColumn('users', 'is_active'));
+        $this->assertFalse(Schema::hasColumn('users', 'email_verified_at'));
+        $this->assertTrue(Schema::hasColumns('users', ['role_id', 'full_name', 'status', 'super_admin_type', 'last_login_at', 'profile_photo_url']));
     }
 
     public function test_super_admin_logs_in_and_lands_on_all_documents(): void
@@ -98,7 +102,7 @@ class AccountStatusTest extends TestCase
 
     public function test_disabled_reviewer_is_told_to_contact_the_super_admin(): void
     {
-        $this->l1->forceFill(['is_active' => false])->save();
+        $this->l1->update(['status' => User::STATUS_DISABLED]);
 
         $this->login('l1@docuflow.test')
             ->assertSessionHasErrors(['email' => 'Your account is disabled. Please contact the Super Admin.']);
@@ -149,7 +153,7 @@ class AccountStatusTest extends TestCase
 
     public function test_disabled_l1_is_not_offered_or_accepted_on_submit(): void
     {
-        $this->l1b->forceFill(['is_active' => false])->save();
+        $this->l1b->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->source)->get(route('documents.create'))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -176,7 +180,7 @@ class AccountStatusTest extends TestCase
         ])->assertSessionHasNoErrors();
         $document = Document::firstOrFail();
 
-        $this->l2b->forceFill(['is_active' => false])->save();
+        $this->l2b->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->l1)->get(route('documents.show', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -194,7 +198,7 @@ class AccountStatusTest extends TestCase
 
     public function test_a_disabled_l3_is_not_picked_for_endorse(): void
     {
-        $this->l3->forceFill(['is_active' => false])->save();
+        $this->l3->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Memo',

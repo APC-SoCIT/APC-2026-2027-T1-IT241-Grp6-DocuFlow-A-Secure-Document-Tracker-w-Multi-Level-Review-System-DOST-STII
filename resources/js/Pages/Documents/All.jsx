@@ -99,7 +99,7 @@ function Filters({ filters, statusOptions, typeOptions, monthOptions }) {
                     value={filters.status}
                     onChange={(value) => set('status', value)}
                     anyLabel="All statuses"
-                    options={statusOptions}
+                    options={Object.fromEntries(statusOptions.map((status) => [status, status]))}
                 />
             </div>
             {filters.search && (
@@ -132,7 +132,7 @@ function Filters({ filters, statusOptions, typeOptions, monthOptions }) {
 export default function All({ summary, documents, filters, statusOptions, typeOptions, monthOptions }) {
     const { auth } = usePage().props;
     const filtering = Object.keys(filters).length > 0;
-    const isDivisionChief = auth.user.role === 'l3';
+    const isDivisionChief = auth.user.role === 'Division Chief';
 
     return (
         <AuthenticatedLayout title="All Documents">

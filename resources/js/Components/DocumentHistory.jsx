@@ -7,10 +7,10 @@ import { CheckIcon, ChevronsRightIcon, FileTextIcon, InfoIcon, Undo2Icon } from 
 import { useState } from 'react';
 
 const ACTIONS = {
-    return: { label: 'Returned', icon: Undo2Icon, className: 'bg-status-returned-bg text-status-returned' },
-    forward: { label: 'Forwarded', icon: ChevronsRightIcon, className: 'bg-muted text-foreground' },
-    endorse: { label: 'Endorsed', icon: ChevronsRightIcon, className: 'bg-muted text-foreground' },
-    approve: { label: 'Approved', icon: CheckIcon, className: 'bg-status-approved-bg text-status-approved' },
+    Returned: { label: 'Returned', icon: Undo2Icon, className: 'bg-status-returned-bg text-status-returned' },
+    Forwarded: { label: 'Forwarded', icon: ChevronsRightIcon, className: 'bg-muted text-foreground' },
+    Endorsed: { label: 'Endorsed', icon: ChevronsRightIcon, className: 'bg-muted text-foreground' },
+    Approved: { label: 'Approved', icon: CheckIcon, className: 'bg-status-approved-bg text-status-approved' },
 };
 
 function days(n) {

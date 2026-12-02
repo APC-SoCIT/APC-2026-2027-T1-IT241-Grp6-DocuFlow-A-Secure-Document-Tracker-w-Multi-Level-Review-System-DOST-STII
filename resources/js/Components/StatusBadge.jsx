@@ -8,21 +8,21 @@ import { BanIcon, CircleCheckIcon, ClockIcon, Undo2Icon } from 'lucide-react';
 const PENDING = { className: 'bg-status-pending-bg text-status-pending', icon: ClockIcon };
 
 const STATUSES = {
-    pending_l1_review: { label: 'Pending Level 1 Review', ...PENDING },
-    pending_l2_review: { label: 'Pending Level 2 Review', ...PENDING },
-    pending_l3_review: { label: 'Pending Level 3 Review', ...PENDING },
-    returned_to_source: {
+    'Pending Level 1 Review': { label: 'Pending Level 1 Review', ...PENDING },
+    'Pending Level 2 Review': { label: 'Pending Level 2 Review', ...PENDING },
+    'Pending Level 3 Review': { label: 'Pending Level 3 Review', ...PENDING },
+    'Returned to Source': {
         label: 'Returned to Source',
         className: 'bg-status-returned-bg text-status-returned',
         icon: Undo2Icon,
     },
-    approved_complete: {
+    'Approved - Complete': {
         label: 'Approved - Complete',
         className: 'bg-status-approved-bg text-status-approved',
         icon: CircleCheckIcon,
     },
     // Neutral gray: withdrawn by the submitter, not a review outcome.
-    cancelled_by_source: {
+    'Cancelled by Source': {
         label: 'Cancelled by Source',
         className: 'bg-status-cancelled-bg text-status-cancelled',
         icon: BanIcon,

@@ -40,7 +40,6 @@ import {
 import { Toaster } from '@/Components/ui/sonner';
 import { TooltipProvider } from '@/Components/ui/tooltip';
 import { goBack } from '@/lib/navigation';
-import { ROLE_LABELS } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
@@ -152,7 +151,7 @@ function AppSidebar({ user, navigation }) {
                             <DropdownMenuTrigger asChild>
                                 <SidebarMenuButton
                                     size="lg"
-                                    tooltip={`${user.name} · ${ROLE_LABELS[user.role]}`}
+                                    tooltip={`${user.name} · ${user.role_label}`}
                                     className="h-11 data-[state=open]:bg-sidebar-accent"
                                 >
                                     <Avatar className="size-7 rounded-md">
@@ -163,7 +162,7 @@ function AppSidebar({ user, navigation }) {
                                     <div className="grid flex-1 text-left leading-tight">
                                         <span className="truncate text-[13px] font-medium">{user.name}</span>
                                         <span className="truncate text-[11px] text-muted-foreground">
-                                            {ROLE_LABELS[user.role]}
+                                            {user.role_label}
                                         </span>
                                     </div>
                                     <ChevronsUpDownIcon className="ml-auto text-muted-foreground" aria-hidden="true" />
@@ -184,7 +183,7 @@ function AppSidebar({ user, navigation }) {
                                     <div className="grid min-w-0 leading-tight">
                                         <span className="truncate text-sm font-medium">{user.name}</span>
                                         <span className="truncate text-xs text-muted-foreground">
-                                            {ROLE_LABELS[user.role]}
+                                            {user.role_label}
                                         </span>
                                     </div>
                                 </DropdownMenuLabel>

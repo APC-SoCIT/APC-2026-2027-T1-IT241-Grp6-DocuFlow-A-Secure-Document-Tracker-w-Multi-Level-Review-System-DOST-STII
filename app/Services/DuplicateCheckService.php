@@ -11,24 +11,25 @@ use Illuminate\Support\Facades\Log;
 /**
  * Spots a submission that was probably submitted before: an uploaded file
  * with the same SHA-256 hash, or a link to the same Google file (the ID in
- * its address; reading the file itself would need the Google API). For a
- * resubmission it also spots that nothing changed since the last submission.
+ * its address). Attachments of replaced versions (cancelled and corrected)
+ * and of cancelled documents don't count. For a resubmission it also spots
+ * that nothing changed since the last submission.
  */
 class DuplicateCheckService
 {
     /**
      * Check what is about to be submitted.
      *
-     * @param  string  $kind  Attachment::KIND_LINK or Attachment::KIND_FILE
+     * @param  string  $source  'link' or 'file' (the form's choice)
      * @param  list<string>  $links
      * @param  list<UploadedFile>  $files
      * @param  Document|null  $except  The document being (re)submitted, never its own duplicate.
-     * @param  Collection<int, Attachment>|null  $previous  For a resubmission: the submission it replaces, to spot "nothing changed".
+     * @param  Collection<int, Attachment>|null  $previous  For a resubmission: the submission it follows, to spot "nothing changed".
      */
-    public function check(string $kind, array $links, array $files, ?Document $except = null, ?Collection $previous = null): DuplicateCheck
+    public function check(string $source, array $links, array $files, ?Document $except = null, ?Collection $previous = null): DuplicateCheck
     {
-        [$hashes, $unchecked] = $kind === Attachment::KIND_FILE ? $this->hashUploads($files) : [[], []];
-        $fileIds = $kind === Attachment::KIND_LINK
+        [$hashes, $unchecked] = $source === 'file' ? $this->hashUploads($files) : [[], []];
+        $fileIds = $source === 'link'
             ? array_values(array_filter(array_map(Attachment::googleFileIdFrom(...), $links)))
             : [];
 
@@ -47,46 +48,59 @@ class DuplicateCheckService
         $files = $kept->where('kind', Attachment::KIND_FILE);
 
         return $this->checkKeys(
-            $files->pluck('hash')->filter()->values()->all(),
-            $kept->where('kind', Attachment::KIND_LINK)->pluck('google_file_id')->filter()->values()->all(),
-            $files->whereNull('hash')->pluck('file_name')->values()->all(),
+            $files->pluck('content_hash')->filter()->values()->all(),
+            $kept->where('kind', Attachment::KIND_LINK)->map(fn (Attachment $a) => $a->duplicateKey())->filter()->values()->all(),
+            $files->whereNull('content_hash')->pluck('file_name')->values()->all(),
             $except,
             $previous,
         );
     }
 
     /**
-     * The earliest other document with one of these files or Google files.
-     * Cancelled documents are left out: their submission was withdrawn.
+     * For each hash or Google file ID found on another document, the
+     * earliest such document.
      *
      * @param  list<string>  $hashes
      * @param  list<string>  $googleFileIds
+     * @return array<string, Document>
      */
-    public function findDuplicate(array $hashes, array $googleFileIds, ?Document $except = null): ?Document
+    public function findMatches(array $hashes, array $googleFileIds, ?Document $except = null): array
     {
-        if ($hashes === [] && $googleFileIds === []) {
-            return null;
+        $candidates = collect();
+
+        if ($hashes !== []) {
+            $candidates = $candidates->merge($this->countedAttachments($except)->whereIn('content_hash', $hashes)->get());
+        }
+        foreach (array_unique($googleFileIds) as $id) {
+            $candidates = $candidates->merge($this->countedAttachments($except)
+                ->where('kind', Attachment::KIND_LINK)
+                // A wide match ("_" matches any character); the exact ID is checked below.
+                ->where('link_url', 'like', '%/d/'.$id.'%')
+                ->get()
+                ->filter(fn (Attachment $a) => $a->duplicateKey() === $id));
         }
 
-        return Attachment::query()
-            ->where(fn ($q) => $q->whereIn('hash', $hashes)->orWhereIn('google_file_id', $googleFileIds))
-            ->when($except, fn ($q) => $q->where('document_id', '!=', $except->id))
-            ->whereHas('document', fn ($q) => $q->where('status', '!=', Document::STATUS_CANCELLED))
-            ->orderBy('document_id')
-            ->first()
-            ?->document;
+        $matches = [];
+        foreach ($candidates->sortBy(fn (Attachment $a) => $a->version->document_id) as $attachment) {
+            $matches[$attachment->duplicateKey()] ??= $attachment->version->document;
+        }
+
+        return $matches;
     }
 
     /**
-     * Whether the new files (or links) are exactly those of the document's
-     * latest submission.
-     *
-     * @param  list<string>  $hashes
-     * @param  list<string>  $fileIds
+     * Attachments that count for the duplicate check: not on a replaced
+     * version, not on a cancelled document, and not on $except.
      */
-    public function sameAsLastRevision(Document $document, array $hashes, array $fileIds): bool
+    private function countedAttachments(?Document $except)
     {
-        return $this->sameAs($document->latestAttachments(), $hashes, $fileIds);
+        return Attachment::query()
+            ->with('version.document')
+            ->whereHas('version', fn ($v) => $v
+                ->whereNull('replaced_at')
+                ->whereHas('document', fn ($d) => $d
+                    ->where('status', '!=', Document::STATUS_CANCELLED)
+                    ->when($except, fn ($q) => $q->whereKeyNot($except->id))));
     }
 
     /**
@@ -102,7 +116,15 @@ class DuplicateCheckService
             return new DuplicateCheck(unchanged: true);
         }
 
-        return new DuplicateCheck($this->findDuplicate($hashes, $fileIds, $except), false, $unchecked);
+        $matches = $this->findMatches($hashes, $fileIds, $except);
+        $first = collect($matches)->sortBy('id')->first();
+
+        return new DuplicateCheck(
+            $first,
+            false,
+            $unchecked,
+            array_map(fn (Document $d) => $d->reference_number, $matches),
+        );
     }
 
     /**
@@ -115,9 +137,8 @@ class DuplicateCheckService
     private function sameAs(Collection $previous, array $hashes, array $fileIds): bool
     {
         $new = $hashes !== [] ? $hashes : $fileIds;
-        $old = $hashes !== []
-            ? $previous->where('kind', Attachment::KIND_FILE)->pluck('hash')
-            : $previous->where('kind', Attachment::KIND_LINK)->pluck('google_file_id');
+        $kind = $hashes !== [] ? Attachment::KIND_FILE : Attachment::KIND_LINK;
+        $old = $previous->where('kind', $kind)->map(fn (Attachment $a) => $a->duplicateKey());
 
         // Every old one must be known, and the kinds must match.
         if ($new === [] || $old->count() !== $previous->count() || $old->contains(null)) {

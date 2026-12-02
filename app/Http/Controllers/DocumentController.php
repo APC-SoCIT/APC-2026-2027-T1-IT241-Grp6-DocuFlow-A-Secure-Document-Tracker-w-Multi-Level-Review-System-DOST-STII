@@ -5,7 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\DocumentVersion;
+use App\Models\Review;
+use App\Models\ReviewAssignment;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\AssignmentService;
 use App\Services\AuditService;
 use App\Services\DashboardService;
 use App\Services\TatService;
@@ -36,19 +42,27 @@ class DocumentController extends Controller
         AuditLog::DOCUMENT_SUBMITTED,
         AuditLog::DOCUMENT_RESUBMITTED,
         AuditLog::CHANGES_MARKED_COMPLETED,
+        AuditLog::DOCUMENT_MOVED,
+        AuditLog::DOCUMENT_RETURNED_BY_SYSTEM,
     ];
+
+    /**
+     * What a list row needs, loaded with the documents.
+     */
+    private const LIST_WITH = ['documentType', 'openAssignment.reviewer:id,full_name', 'openAssignment.coveredReviewer:id,full_name'];
 
     public function __construct(
         private WorkflowService $workflow,
+        private AssignmentService $assignments,
         private TatService $tat,
         private AuditService $audit,
         private DashboardService $dashboard,
     ) {}
 
     /**
-     * My documents: what this account submitted, or what is assigned to it
-     * or was reviewed by it, newest Date Submitted first, under a summary.
-     * The Super Admin has no documents of their own: All Documents instead.
+     * My documents: what this account submitted, or what is or was assigned
+     * to it, newest Date Submitted first, under a summary. The Super Admin
+     * has no documents of their own: All Documents instead.
      */
     public function index(Request $request): Response|RedirectResponse
     {
@@ -58,24 +72,23 @@ class DocumentController extends Controller
         }
         $filters = $this->filtersFrom($request);
 
-        $documents = $this->filteredDocuments($user, $filters, mineOnly: true)
-            ->with('assignedReviewer:id,name')
-            ->latest('submitted_at')
+        $documents = $this->filteredDocuments($user, $filters)
+            ->with(self::LIST_WITH)
+            ->latest('date_submitted')
             ->get();
 
         return Inertia::render('Documents/Index', [
             'summary' => $this->dashboard->myDocuments($user),
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
             'filters' => (object) $filters,
-            'statusOptions' => Document::STATUS_LABELS,
+            'statusOptions' => Document::STATUSES,
         ]);
     }
 
     /**
      * Quick results for the search box in the header, within what this
-     * account can see (the Division Chief: documents that reached Level 3;
-     * the Super Admin: everything), newest first, a handful at a time. With
-     * nothing typed or picked, the account's recent documents instead.
+     * account can see, newest first, a handful at a time. With nothing typed
+     * or picked, the account's recent documents instead.
      */
     public function search(Request $request): JsonResponse
     {
@@ -86,7 +99,7 @@ class DocumentController extends Controller
             ['title' => $title, 'documents' => $documents] = $this->dashboard->recentDocuments($user);
         } else {
             $title = 'Documents';
-            $documents = $this->filteredDocuments($user, $filters)->latest('submitted_at')->limit(6)->get();
+            $documents = $this->filteredDocuments($user, $filters)->with('documentType')->latest('date_submitted')->limit(6)->get();
         }
 
         return response()->json([
@@ -96,7 +109,7 @@ class DocumentController extends Controller
                 'reference_number' => $d->reference_number,
                 'document_type' => $d->typeLabel(),
                 'status' => $d->status,
-                'submitted_at' => $d->submitted_at,
+                'submitted_at' => $d->date_submitted,
             ])->values(),
         ]);
     }
@@ -110,7 +123,7 @@ class DocumentController extends Controller
     {
         $filters = $request->validate([
             'search' => ['nullable', 'string', 'max:100'],
-            'status' => ['nullable', Rule::in(array_keys(Document::STATUS_LABELS))],
+            'status' => ['nullable', Rule::in(Document::STATUSES)],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
         ]);
@@ -119,48 +132,51 @@ class DocumentController extends Controller
     }
 
     /**
-     * Documents this account may see (or, with $mineOnly, only its own: My
-     * documents), narrowed by the filters (see Document::scopeMatching for
-     * what a search term matches).
+     * Documents this account may see, narrowed by the filters (see
+     * Document::scopeMatching for what a search term matches).
      *
      * @param  array<string, string>  $filters
      */
-    private function filteredDocuments(User $user, array $filters, bool $mineOnly = false): Builder
+    private function filteredDocuments(User $user, array $filters): Builder
     {
         return Document::query()
-            ->when($mineOnly, fn (Builder $q) => $q->mine($user), fn (Builder $q) => $q->visibleTo($user))
+            ->visibleTo($user)
             ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->matching($search))
             ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
             // Date Submitted range, whole days in Philippine time.
             ->when($filters['from'] ?? null, fn (Builder $q, string $from) => $q
-                ->where('submitted_at', '>=', Carbon::parse($from, 'Asia/Manila')->startOfDay()->utc()))
+                ->where('date_submitted', '>=', Carbon::parse($from, TatService::TIMEZONE)->startOfDay()->utc()))
             ->when($filters['to'] ?? null, fn (Builder $q, string $to) => $q
-                ->where('submitted_at', '<=', Carbon::parse($to, 'Asia/Manila')->endOfDay()->utc()));
+                ->where('date_submitted', '<=', Carbon::parse($to, TatService::TIMEZONE)->endOfDay()->utc()));
     }
 
     /**
-     * Review queue: documents assigned to this reviewer and waiting for
-     * their review, oldest assignment first (TAT counts from assignment).
+     * Review queue: documents waiting for this reviewer, oldest assignment
+     * first (TAT counts from assignment).
      */
     public function reviewQueue(Request $request): Response
     {
         $user = $request->user();
-        if (! $user->isReviewer()) {
+        if (! $user->isReviewer() && ! $user->isOic()) {
             $this->deny($user->isSuperAdmin()
                 ? 'Only reviewers have a Review queue.'
                 : 'Only reviewers have a Review queue. Your submissions are in My documents.');
         }
 
-        $documents = Document::with('assignedReviewer:id,name')
-            ->where('assigned_reviewer_id', $request->user()->id)
-            ->whereIn('status', [Document::STATUS_PENDING_L1, Document::STATUS_PENDING_L2, Document::STATUS_PENDING_L3])
+        $waiting = ReviewAssignment::where('reviewer_id', $user->id)
+            ->whereNull('ended_at')
             ->orderBy('assigned_at')
-            ->get();
+            ->pluck('document_version_id');
+        $documents = Document::with(self::LIST_WITH)
+            ->whereHas('versions', fn (Builder $v) => $v->whereKey($waiting))
+            ->get()
+            ->sortBy(fn (Document $d) => $d->openAssignment?->assigned_at)
+            ->values();
 
         return Inertia::render('Reviews/Index', [
             'summary' => $this->dashboard->reviewQueue($user),
             // The Division Chief also sees how much each L1 and L2 has waiting.
-            'workload' => $user->role === User::ROLE_L3 ? $this->dashboard->workload() : null,
+            'workload' => $user->hasRole(Role::DIVISION_CHIEF) ? $this->dashboard->workload() : null,
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
         ]);
     }
@@ -173,7 +189,7 @@ class DocumentController extends Controller
     public function all(Request $request): Response
     {
         $user = $request->user();
-        if (! in_array($user->role, [User::ROLE_L3, User::ROLE_SUPER_ADMIN], true)) {
+        if (! $user->hasRole(Role::DIVISION_CHIEF) && ! $user->isSuperAdmin()) {
             $this->deny('Only the Division Chief (L3) and the Super Admin can open All Documents.');
         }
 
@@ -182,16 +198,16 @@ class DocumentController extends Controller
 
         $documents = $matching->clone()
             ->visibleTo($user)
-            ->with('assignedReviewer:id,name')
-            ->latest('submitted_at')
+            ->with(self::LIST_WITH)
+            ->latest('date_submitted')
             ->get();
 
         return Inertia::render('Documents/All', [
             'summary' => $this->dashboard->allDocuments($user, $matching),
             'documents' => $documents->map(fn (Document $d) => $this->listRow($d)),
             'filters' => (object) $filters,
-            'statusOptions' => Document::STATUS_LABELS,
-            'typeOptions' => Document::TYPES,
+            'statusOptions' => Document::STATUSES,
+            'typeOptions' => DocumentType::orderBy('id')->pluck('name'),
             'monthOptions' => $this->monthOptions(),
         ]);
     }
@@ -210,8 +226,8 @@ class DocumentController extends Controller
             'month' => ['nullable', 'date_format:Y-m'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            'type' => ['nullable', Rule::in(Document::TYPES)],
-            'status' => ['nullable', Rule::in(array_keys(Document::STATUS_LABELS))],
+            'type' => ['nullable', Rule::exists('document_types', 'name')],
+            'status' => ['nullable', Rule::in(Document::STATUSES)],
         ]);
         if (! empty($filters['month'])) {
             unset($filters['from'], $filters['to']);
@@ -228,18 +244,18 @@ class DocumentController extends Controller
     private function allDocumentsQuery(array $filters): Builder
     {
         [$from, $to] = isset($filters['month'])
-            ? [Carbon::parse($filters['month'].'-01', 'Asia/Manila')->startOfMonth(), Carbon::parse($filters['month'].'-01', 'Asia/Manila')->endOfMonth()]
+            ? [Carbon::parse($filters['month'].'-01', TatService::TIMEZONE)->startOfMonth(), Carbon::parse($filters['month'].'-01', TatService::TIMEZONE)->endOfMonth()]
             : [
-                isset($filters['from']) ? Carbon::parse($filters['from'], 'Asia/Manila')->startOfDay() : null,
-                isset($filters['to']) ? Carbon::parse($filters['to'], 'Asia/Manila')->endOfDay() : null,
+                isset($filters['from']) ? Carbon::parse($filters['from'], TatService::TIMEZONE)->startOfDay() : null,
+                isset($filters['to']) ? Carbon::parse($filters['to'], TatService::TIMEZONE)->endOfDay() : null,
             ];
 
         return Document::query()
             // Date Submitted, whole days in Philippine time.
-            ->when($from, fn (Builder $q) => $q->where('submitted_at', '>=', $from->copy()->utc()))
-            ->when($to, fn (Builder $q) => $q->where('submitted_at', '<=', $to->copy()->utc()))
+            ->when($from, fn (Builder $q) => $q->where('date_submitted', '>=', $from->copy()->utc()))
+            ->when($to, fn (Builder $q) => $q->where('date_submitted', '<=', $to->copy()->utc()))
             ->when($filters['search'] ?? null, fn (Builder $q, string $search) => $q->matching($search))
-            ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->where('document_type', $type))
+            ->when($filters['type'] ?? null, fn (Builder $q, string $type) => $q->whereHas('documentType', fn (Builder $t) => $t->where('name', $type)))
             ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status));
     }
 
@@ -251,7 +267,7 @@ class DocumentController extends Controller
      */
     private function monthOptions(): array
     {
-        $month = now('Asia/Manila')->startOfMonth();
+        $month = now(TatService::TIMEZONE)->startOfMonth();
 
         return collect(range(0, 11))
             ->mapWithKeys(function (int $back) use ($month) {
@@ -274,7 +290,7 @@ class DocumentController extends Controller
             $this->deny("You don't have permission to view this document.");
         }
 
-        if ($document->status === Document::STATUS_CANCELLED && $document->submitted_by === $user->id) {
+        if ($document->status === Document::STATUS_CANCELLED && $document->submitter_id === $user->id) {
             return redirect()->route('documents.cancelled.edit', $document);
         }
 
@@ -283,8 +299,9 @@ class DocumentController extends Controller
         }
 
         $this->workflow->markOpenedBy($document, $user);
-
-        $isPending = $this->workflow->pendingStatusFor($document->current_review_level) === $document->status;
+        $document->load(['documentType', 'submitter:id,full_name', 'openAssignment.reviewer:id,full_name', 'openAssignment.coveredReviewer:id,full_name']);
+        $open = $document->openAssignment;
+        $original = $document->versions()->where('version_number', 1)->whereNull('replaced_at')->with('attachments')->first();
 
         return Inertia::render('Documents/Show', [
             'document' => [
@@ -292,27 +309,27 @@ class DocumentController extends Controller
                 'reference_number' => $document->reference_number,
                 'description' => $document->description,
                 'document_type' => $document->typeLabel(),
-                'submitted_by' => $document->submitter->name,
-                'submitted_at' => $document->submitted_at,
+                'submitted_by' => $document->submitter->full_name,
+                'submitted_at' => $document->date_submitted,
                 'status' => $document->status,
                 'review_state' => $document->review_state,
                 // Resubmissions only: 0 until the document is resubmitted.
-                'revision_count' => $document->revisions()->count(),
-                'review_level' => $isPending ? $document->current_review_level : null,
-                'assigned_reviewer' => $document->assignedReviewer?->name,
+                'revision_count' => $document->revision_count,
+                'review_level' => $open?->review_level,
+                'assigned_reviewer' => $open ? $this->reviewerName($open) : null,
                 'tat_days' => $this->tat->currentTat($document),
-                'tat_is_final' => ! $isPending,
-                'is_overdue' => $this->tat->isOverdue($document),
+                'tat_is_final' => $open === null,
+                'is_overdue' => $document->is_overdue,
             ],
             ...$this->historyFor($document),
             // The original submission's links or files. Each revision carries its own.
-            'originalAttachments' => $document->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all(),
+            'originalAttachments' => $original?->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all() ?? [],
             'lastReturn' => $document->status === Document::STATUS_RETURNED
                 ? $document->latestReturnSummary()
                 : null,
-            'canResubmit' => $document->submitted_by === $user->id
+            'canResubmit' => $document->submitter_id === $user->id
                 && $document->status === Document::STATUS_RETURNED,
-            // Cancel Submission: only until the first reviewer opens it.
+            // Cancel Submission: only until anyone opens it.
             'canCancel' => $this->workflow->canCancel($document, $user),
             // Mark Changes Completed: the submitter of a link document in review.
             'canMarkChangesCompleted' => $this->workflow->canMarkChangesCompleted($document, $user),
@@ -340,22 +357,24 @@ class DocumentController extends Controller
     {
         $this->authorizeAttachment($request, $attachment);
 
-        $this->audit->record(AuditLog::FILE_DOWNLOADED, $request->user(), $attachment->document, [
+        $this->audit->record(AuditLog::FILE_DOWNLOADED, $request->user(), $attachment->version->document, new: [
             'attachment_id' => $attachment->id,
-            'file_name' => $attachment->file_name,
-            'revision_number' => $attachment->revision?->revision_number,
+            'version' => $attachment->version->version_number,
         ]);
 
         return Storage::download($attachment->file_path, $attachment->file_name);
     }
 
     /**
-     * Same access as View Document. Links have nothing to serve, and a
+     * Same access as View Document. The files of a cancelled (replaced)
+     * version are only for the submitter. Links have nothing to serve, and a
      * missing upload is a 404.
      */
     private function authorizeAttachment(Request $request, Attachment $attachment): void
     {
-        abort_unless($attachment->document->isVisibleTo($request->user()), 403);
+        $version = $attachment->version;
+        abort_unless($version->document->isVisibleTo($request->user()), 403);
+        abort_if($version->replaced_at !== null && $version->document->submitter_id !== $request->user()->id, 404);
         abort_if($attachment->isLink() || ! Storage::exists((string) $attachment->file_path), 404);
     }
 
@@ -364,36 +383,52 @@ class DocumentController extends Controller
      */
     private function listRow(Document $document): array
     {
-        $isPending = $this->workflow->pendingStatusFor($document->current_review_level) === $document->status;
+        $open = $document->openAssignment;
 
         return [
             'id' => $document->id,
             'reference_number' => $document->reference_number,
             'document_type' => $document->typeLabel(),
-            'submitted_at' => $document->submitted_at,
+            'submitted_at' => $document->date_submitted,
             'status' => $document->status,
-            'review_state' => $document->review_state,
-            'review_level' => $isPending ? $document->current_review_level : null,
-            'assigned_reviewer' => $document->assignedReviewer?->name,
+            'review_state' => $open?->reviewState(),
+            'review_level' => $open?->review_level,
+            'assigned_reviewer' => $open ? $this->reviewerName($open) : null,
+            'oic_for' => $open?->coveredReviewer?->full_name,
             'tat_days' => $this->tat->currentTat($document),
-            'tat_is_final' => ! $isPending,
-            'is_overdue' => $this->tat->isOverdue($document),
+            'tat_is_final' => $open === null,
+            'is_overdue' => $document->is_overdue,
         ];
     }
 
     /**
+     * The reviewer of an assignment, "{OIC} (OIC for {absent})" when an OIC holds it.
+     */
+    private function reviewerName(ReviewAssignment $assignment): string
+    {
+        return $assignment->coveredReviewer
+            ? "{$assignment->reviewer->full_name} (OIC for {$assignment->coveredReviewer->full_name})"
+            : $assignment->reviewer->full_name;
+    }
+
+    /**
      * Revision history, review remarks history and system records, oldest
-     * first. All read-only. Each review names what it reviewed: a revision
-     * number, or null for the original submission. System records come from
-     * the document's activity log (audit_logs).
+     * first. All read-only. Version 1 is the original submission; version n
+     * is "Revision n−1". Each review names what it reviewed: a revision
+     * number, or null for the original submission. A cancelled and replaced
+     * version shows only as the system record of its cancellation.
      *
      * @return array{revisions: list<array<string, mixed>>, reviews: list<array<string, mixed>>, systemRecords: list<array<string, mixed>>}
      */
     private function historyFor(Document $document): array
     {
-        $revisions = $document->revisions()->with(['submitter:id,name', 'attachments'])->orderBy('revision_number')->get();
-        $reviews = $document->reviews()->with(['reviewer:id,name', 'revision:id,revision_number'])->orderBy('id')->get();
-        $systemRecords = AuditLog::with('user:id,name')
+        $versions = $document->versions()->whereNull('replaced_at')->where('version_number', '>', 1)->with('attachments')->get();
+        $reviews = Review::with(['assignment.reviewer:id,full_name', 'assignment.coveredReviewer:id,full_name', 'assignment.version:id,version_number'])
+            ->whereHas('assignment.version', fn (Builder $v) => $v->where('document_id', $document->id))
+            ->orderBy('decided_at')
+            ->orderBy('id')
+            ->get();
+        $systemRecords = AuditLog::with('actor:id,full_name')
             ->where('document_id', $document->id)
             ->whereIn('action', self::SYSTEM_RECORDS)
             ->orderBy('id')
@@ -403,23 +438,25 @@ class DocumentController extends Controller
             ->values();
 
         return [
-            'revisions' => $revisions->map(fn ($revision) => [
-                'id' => $revision->id,
-                'revision_number' => $revision->revision_number,
-                'submitted_at' => $revision->created_at,
-                'submitted_by' => $revision->submitter->name,
-                'change_note' => $revision->change_note,
-                'attachments' => $revision->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all(),
+            'revisions' => $versions->map(fn (DocumentVersion $version) => [
+                'id' => $version->id,
+                'revision_number' => $version->version_number - 1,
+                'submitted_at' => $version->submitted_at,
+                'submitted_by' => $document->submitter->full_name,
+                'change_note' => $version->change_note,
+                'attachments' => $version->attachments->map(fn (Attachment $a) => $this->attachmentRow($a))->all(),
             ])->all(),
-            'reviews' => $reviews->map(fn ($review) => [
+            'reviews' => $reviews->map(fn (Review $review) => [
                 'id' => $review->id,
-                'revision_number' => $review->revision?->revision_number,
-                'review_level' => $review->review_level,
-                'reviewer' => $review->reviewer->name,
-                'action' => $review->action,
-                'reviewed_at' => $review->created_at,
-                'tat_days' => $review->tat_days,
-                'remarks' => $review->remarks,
+                'revision_number' => $review->assignment->version->version_number > 1 ? $review->assignment->version->version_number - 1 : null,
+                'review_level' => $review->assignment->review_level,
+                'reviewer' => $review->assignment->coveredReviewer
+                    ? "{$review->assignment->reviewer->full_name} as OIC for {$review->assignment->coveredReviewer->full_name}"
+                    : $review->assignment->reviewer->full_name,
+                'action' => $review->decision,
+                'reviewed_at' => $review->decided_at,
+                'tat_days' => $review->assignment->tat_working_days,
+                'remarks' => $review->official_remarks,
             ])->all(),
             'systemRecords' => $systemRecords->all(),
         ];
@@ -427,32 +464,34 @@ class DocumentController extends Controller
 
     /**
      * One activity log row as a "System" entry in the history: a title and,
-     * when there is one, a note (with what that note is: a reason, a note,
-     * or the old and new reference numbers). Null for a row the history
-     * doesn't show (an ordinary submission).
+     * when there is one, a note (with what that note is). Null for a row
+     * the history doesn't show (an ordinary submission).
      *
      * @return array<string, mixed>|null
      */
     private function systemRecord(AuditLog $record): ?array
     {
-        $details = $record->details ?? [];
         [$title, $noteLabel, $note] = match ($record->action) {
             AuditLog::SUBMISSION_CANCELLED => [
-                ($details['cancelled_from'] ?? null) === Document::CANCELLED_FROM_RESUBMISSION
+                ($record->new_values['version'] ?? 1) > 1
                     ? 'Resubmission cancelled by the submitter'
                     : 'Submission cancelled by the submitter',
                 'Reason',
-                $details['reason'] ?? null,
+                $record->details,
             ],
             AuditLog::REFERENCE_NUMBER_CHANGED => [
                 'Reference number changed',
                 'Reference number',
-                isset($details['old'], $details['new']) ? "{$details['old']} → {$details['new']}" : null,
+                isset($record->old_values['reference_number'], $record->new_values['reference_number'])
+                    ? "{$record->old_values['reference_number']} → {$record->new_values['reference_number']}"
+                    : null,
             ],
-            AuditLog::DOCUMENT_SUBMITTED, AuditLog::DOCUMENT_RESUBMITTED => empty($details['after_cancelling'])
-                ? [null, null, null]
-                : ['Corrected and submitted again', null, null],
-            AuditLog::CHANGES_MARKED_COMPLETED => ['Changes marked completed by the submitter', 'Note', $details['note'] ?? null],
+            AuditLog::DOCUMENT_SUBMITTED, AuditLog::DOCUMENT_RESUBMITTED => ($record->new_values['attempt'] ?? 1) > 1
+                ? ['Corrected and submitted again', null, null]
+                : [null, null, null],
+            AuditLog::CHANGES_MARKED_COMPLETED => ['Changes marked completed by the submitter', 'Note', $record->details],
+            AuditLog::DOCUMENT_MOVED => ['Moved to another reviewer', 'Details', $record->details],
+            AuditLog::DOCUMENT_RETURNED_BY_SYSTEM => ['Returned by the system', 'Reason', $record->details],
             default => [null, null, null],
         };
 
@@ -460,7 +499,7 @@ class DocumentController extends Controller
             'id' => $record->id,
             'action' => $record->action,
             'title' => $title,
-            'by' => $record->user?->name,
+            'by' => $record->actor?->full_name,
             'at' => $record->created_at,
             'noteLabel' => $noteLabel,
             'note' => $note,
@@ -470,7 +509,6 @@ class DocumentController extends Controller
     /**
      * One link or file as the preview panel and history show it. A link
      * embeds through its Google /preview URL; a PDF through the view route.
-     * Word and Excel files can only be downloaded.
      *
      * @return array<string, mixed>
      */
@@ -479,9 +517,9 @@ class DocumentController extends Controller
         if ($attachment->isLink()) {
             return [
                 'id' => $attachment->id,
-                'kind' => Attachment::KIND_LINK,
-                'name' => $attachment->url,
-                'url' => $attachment->url,
+                'kind' => 'link',
+                'name' => $attachment->link_url,
+                'url' => $attachment->link_url,
                 'embed_url' => $attachment->googlePreviewUrl(),
             ];
         }
@@ -492,10 +530,10 @@ class DocumentController extends Controller
 
         return [
             'id' => $attachment->id,
-            'kind' => Attachment::KIND_FILE,
+            'kind' => 'file',
             'name' => $attachment->file_name,
             'extension' => $extension,
-            'size' => $attachment->file_size,
+            'size' => $attachment->size_bytes,
             'missing' => ! $exists,
             'embed_url' => $exists && $extension === 'pdf' ? route('attachments.view', $attachment) : null,
             'download_url' => $exists ? route('attachments.download', $attachment) : null,
@@ -512,7 +550,8 @@ class DocumentController extends Controller
         if (! $this->workflow->isAwaitingReviewBy($document, $user)) {
             return null;
         }
-        $level = $document->current_review_level;
+        $level = $this->assignments->openAssignmentOf($document)->review_level;
+        $forwardOptions = $level === 1 ? $this->workflow->forwardOptionsFor($document, $user) : collect();
         $l3 = $level === 2 ? $this->workflow->divisionChiefFor($document, $user) : null;
 
         return [
@@ -520,17 +559,27 @@ class DocumentController extends Controller
             // A duplicate warning the submitter saw and submitted anyway.
             'duplicateWarning' => $document->duplicate_warning,
             // Named in the Return confirmation.
-            'submitterName' => $document->submitter->name,
-            // Every active L2, minus this reviewer and the submitter (Self-Review Restriction).
-            'l2Reviewers' => $level === 1 ? $this->workflow->forwardOptionsFor($document, $user) : [],
+            'submitterName' => $document->submitter->full_name,
+            // Active Section Heads who may review it (Self-Review Restriction, one level each).
+            'l2Reviewers' => $forwardOptions->map(fn (User $u) => $this->person($u))->values(),
             // Endorse goes to the active Division Chief; shown so the L2 knows who.
-            'l3Reviewer' => $level === 2 ? $l3?->only(['id', 'name', 'email']) : null,
+            'l3Reviewer' => $l3 ? $this->person($l3) : null,
             // Why Forward or Endorse can't be used now (Return still can).
             'unavailable' => match (true) {
-                $level === 1 && $this->workflow->forwardOptionsFor($document, $user)->isEmpty() => WorkflowService::NO_AVAILABLE_L2,
+                $level === 1 && $forwardOptions->isEmpty() => WorkflowService::NO_AVAILABLE_L2,
                 $level === 2 && $l3 === null => WorkflowService::NO_AVAILABLE_L3,
                 default => null,
             },
+            // Remarks on an "Other" document can't be marked for AI knowledge.
+            'canMarkForAi' => ! $document->documentType->isOther(),
         ];
+    }
+
+    /**
+     * @return array{id: int, name: string, email: string}
+     */
+    private function person(User $user): array
+    {
+        return ['id' => $user->id, 'name' => $user->full_name, 'email' => $user->email];
     }
 }

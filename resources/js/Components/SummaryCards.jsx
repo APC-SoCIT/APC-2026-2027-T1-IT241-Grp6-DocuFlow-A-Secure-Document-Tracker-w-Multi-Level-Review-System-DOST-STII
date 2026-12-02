@@ -38,12 +38,12 @@ const LOOK = {
     returned: RETURNED,
     approved: APPROVED,
     overdue: { icon: TriangleAlertIcon, tone: RETURNED.tone },
-    'status:pending_l1_review': PENDING,
-    'status:pending_l2_review': PENDING,
-    'status:pending_l3_review': PENDING,
-    'status:returned_to_source': RETURNED,
-    'status:approved_complete': APPROVED,
-    'status:cancelled_by_source': { icon: BanIcon, tone: NEUTRAL },
+    'status:Pending Level 1 Review': PENDING,
+    'status:Pending Level 2 Review': PENDING,
+    'status:Pending Level 3 Review': PENDING,
+    'status:Returned to Source': RETURNED,
+    'status:Approved - Complete': APPROVED,
+    'status:Cancelled by Source': { icon: BanIcon, tone: NEUTRAL },
 };
 
 function format(value) {

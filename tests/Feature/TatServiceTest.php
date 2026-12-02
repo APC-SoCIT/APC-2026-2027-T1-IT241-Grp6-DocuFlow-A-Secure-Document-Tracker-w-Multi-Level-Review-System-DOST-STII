@@ -2,18 +2,19 @@
 
 namespace Tests\Feature;
 
-use App\Models\Document;
 use App\Models\Holiday;
-use App\Models\Setting;
+use App\Models\ReviewAssignment;
+use App\Models\WorkingDaySetting;
 use App\Services\TatService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Tests\TestCase;
 
 /**
- * TAT in working days: counted from the working day after the document
- * reaches the reviewer, Monday to Thursday by default, never on a holiday,
- * special non-working day or work suspension.
+ * TAT in working days: counted from the day after the document reaches the
+ * reviewer, on the working days of the setting that applies to each date
+ * (Monday to Thursday, seeded), never on a holiday, special non-working day
+ * or work suspension.
  */
 class TatServiceTest extends TestCase
 {
@@ -29,6 +30,11 @@ class TatServiceTest extends TestCase
         return app(TatService::class)->workingDaysBetween($this->manila($assigned), $this->manila($until));
     }
 
+    private function holiday(string $date, string $name, string $type): void
+    {
+        Holiday::create(['holiday_date' => $date, 'name' => $name, 'type' => $type, 'source' => Holiday::SOURCE_ADDED]);
+    }
+
     public function test_assigned_on_a_thursday_friday_to_sunday_dont_count_and_monday_is_day_1(): void
     {
         // Thursday 8 October 2026.
@@ -41,9 +47,9 @@ class TatServiceTest extends TestCase
 
     public function test_holidays_special_days_and_work_suspensions_are_skipped(): void
     {
-        Holiday::create(['date' => '2026-11-30', 'name' => 'Bonifacio Day', 'type' => Holiday::TYPE_HOLIDAY]);
-        Holiday::create(['date' => '2026-12-08', 'name' => 'Immaculate Conception', 'type' => Holiday::TYPE_SPECIAL_NON_WORKING]);
-        Holiday::create(['date' => '2026-12-02', 'name' => 'Typhoon (half day)', 'type' => Holiday::TYPE_WORK_SUSPENSION]);
+        $this->holiday('2026-11-30', 'Bonifacio Day', Holiday::TYPE_HOLIDAY);
+        $this->holiday('2026-12-08', 'Immaculate Conception', Holiday::TYPE_SPECIAL_NON_WORKING);
+        $this->holiday('2026-12-02', 'Typhoon (half day)', Holiday::TYPE_WORK_SUSPENSION);
 
         // Assigned Wednesday 25 November: Thu 26 = 1, Mon 30 is a holiday, Tue 1 = 2,
         // Wed 2 is suspended (half a day counts as a whole day), Thu 3 = 3.
@@ -71,26 +77,48 @@ class TatServiceTest extends TestCase
         $this->assertSame(1, $tat->workingDaysBetween($assigned, $this->manila('2026-10-08 00:30')), 'Thursday in Manila');
     }
 
-    public function test_the_working_days_come_from_the_settings(): void
+    public function test_each_date_uses_the_working_days_that_apply_on_it(): void
     {
-        $this->assertSame([1, 2, 3, 4], Setting::get(Setting::WORKING_DAYS), 'seeded by the migration');
+        $this->assertSame(['monday', 'tuesday', 'wednesday', 'thursday'], app(TatService::class)->currentWorkingDays(), 'seeded');
 
-        Setting::put(Setting::WORKING_DAYS, [1, 2, 3, 4, 5]);
+        // From Monday 12 October, Friday counts too.
+        WorkingDaySetting::create(['effective_from' => '2026-10-12', 'friday' => true, 'changed_at' => now()]);
 
-        // Friday now counts.
-        $this->assertSame(1, $this->between('2026-10-08 09:00', '2026-10-09 17:00'));
+        // Friday 9 October is before the change; Friday 16 October is after it.
+        $this->assertSame(0, $this->between('2026-10-08 09:00', '2026-10-09 17:00'));
+        $this->assertSame(5, $this->between('2026-10-11 09:00', '2026-10-16 17:00'), 'Monday to Friday');
     }
 
-    public function test_overdue_after_more_than_5_working_days(): void
+    public function test_two_changes_on_the_same_day_the_later_one_applies(): void
+    {
+        WorkingDaySetting::create(['effective_from' => '2026-10-12', 'friday' => true, 'changed_at' => now()]);
+        WorkingDaySetting::create(['effective_from' => '2026-10-12', 'monday' => false, 'changed_at' => now()]);
+
+        // The later row: Tuesday to Thursday, no Friday.
+        $this->assertSame(3, $this->between('2026-10-11 09:00', '2026-10-16 17:00'));
+    }
+
+    public function test_an_ended_assignment_keeps_its_saved_tat_and_an_open_one_counts_up_to_now(): void
     {
         $tat = app(TatService::class);
-        $document = new Document(['assigned_at' => $this->manila('2026-10-05 10:00')]); // a Monday
+        $open = new ReviewAssignment(['assigned_at' => $this->manila('2026-10-05 10:00')]); // a Monday
 
         $this->travelTo($this->manila('2026-10-13 10:00')); // working day 5
-        $this->assertSame(5, $tat->currentTat($document));
-        $this->assertFalse($tat->isOverdue($document));
+        $this->assertSame(5, $tat->tatFor($open));
+        $this->assertFalse($tat->isOverdueAssignment($open));
 
         $this->travelTo($this->manila('2026-10-14 10:00')); // working day 6
-        $this->assertTrue($tat->isOverdue($document));
+        $this->assertTrue($tat->isOverdueAssignment($open), 'overdue after more than 5 working days');
+
+        $ended = new ReviewAssignment([
+            'assigned_at' => $this->manila('2026-10-05 10:00'),
+            'ended_at' => $this->manila('2026-10-06 10:00'),
+            'tat_working_days' => 1,
+        ]);
+        // A holiday added later doesn't change the saved number.
+        $this->holiday('2026-10-06', 'Added later', Holiday::TYPE_WORK_SUSPENSION);
+        $tat->flush();
+        $this->assertSame(1, $tat->tatFor($ended));
+        $this->assertFalse($tat->isOverdueAssignment($ended));
     }
 }

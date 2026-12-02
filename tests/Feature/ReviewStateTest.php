@@ -53,31 +53,31 @@ class ReviewStateTest extends TestCase
             'first_reviewer_id' => $this->l1->id,
         ]);
         $document = Document::latest('id')->firstOrFail();
-        $this->assertSame('new', $this->state($document));
+        $this->assertSame('New', $this->state($document));
 
         // The submitter opening it doesn't count.
         $this->actingAs($this->source)->get(route('documents.show', $document));
-        $this->assertSame('new', $this->state($document));
+        $this->assertSame('New', $this->state($document));
 
         // The queue shows New.
         $this->actingAs($this->l1)->get(route('reviews.index'))
-            ->assertInertia(fn ($page) => $page->where('documents.0.review_state', 'new'));
+            ->assertInertia(fn ($page) => $page->where('documents.0.review_state', 'New'));
 
         // The assigned reviewer opens it: Ongoing, and it stays Ongoing.
         $this->actingAs($this->l1)->get(route('documents.show', $document));
-        $this->assertSame('ongoing', $this->state($document));
+        $this->assertSame('Ongoing', $this->state($document));
         $this->actingAs($this->l1)->get(route('documents.show', $document));
-        $this->assertSame('ongoing', $this->state($document));
+        $this->assertSame('Ongoing', $this->state($document));
 
         // Forward: New again for the L2, Ongoing when they open it.
         $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id]);
-        $this->assertSame('new', $this->state($document));
+        $this->assertSame('New', $this->state($document));
         $this->actingAs($this->l2)->get(route('documents.show', $document));
-        $this->assertSame('ongoing', $this->state($document));
+        $this->assertSame('Ongoing', $this->state($document));
 
         // Endorse: New for the L3.
         $this->act($this->l2, $document, ['action' => 'endorse']);
-        $this->assertSame('new', $this->state($document));
+        $this->assertSame('New', $this->state($document));
 
         // Approve: no reviewer holds it any more.
         $l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();
@@ -103,6 +103,6 @@ class ReviewStateTest extends TestCase
             'links' => ['https://docs.google.com/document/d/x2/edit'],
             'change_note' => 'Fixed.',
         ])->assertSessionHasNoErrors();
-        $this->assertSame('new', $this->state($document));
+        $this->assertSame('New', $this->state($document));
     }
 }

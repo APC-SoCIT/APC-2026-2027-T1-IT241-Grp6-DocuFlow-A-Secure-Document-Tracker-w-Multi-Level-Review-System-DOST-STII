@@ -11,7 +11,9 @@ export default function ReturnNotice({ lastReturn }) {
         <Alert className="border-status-returned/20 bg-status-returned-bg/50 px-4 py-3">
             <Undo2Icon aria-hidden="true" className="text-status-returned" />
             <AlertTitle className="text-[13px] text-status-returned">
-                Returned by {lastReturn.reviewer} at Level {lastReturn.review_level}
+                {lastReturn.review_level
+                    ? `Returned by ${lastReturn.reviewer} at Level ${lastReturn.review_level}`
+                    : 'Returned by the system'}
             </AlertTitle>
             <AlertDescription className="text-[13px] text-foreground">
                 <p className="mb-1! text-xs text-muted-foreground">{formatDateTime(lastReturn.returned_at)}</p>

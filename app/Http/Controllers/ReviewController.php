@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ActionBlocked;
 use App\Models\Document;
-use App\Models\User;
+use App\Services\AssignmentService;
 use App\Services\WorkflowService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -16,47 +16,50 @@ use Illuminate\Validation\Rule;
  */
 class ReviewController extends Controller
 {
-    public function __construct(private WorkflowService $workflow) {}
+    public function __construct(
+        private WorkflowService $workflow,
+        private AssignmentService $assignments,
+    ) {}
 
     /**
-     * Record the assigned reviewer's action on a document.
+     * Record the assigned reviewer's decision on a document.
      */
     public function store(Request $request, Document $document): RedirectResponse
     {
         $reviewer = $request->user();
 
         // Self-Review Restriction: never review your own submission.
-        if ($document->submitted_by === $reviewer->id) {
+        if ($document->submitter_id === $reviewer->id) {
             $this->deny("Self-Review Restriction: you can't review {$document->reference_number} because you submitted it.");
         }
 
-        // Already acted on (e.g. in another tab), returned, cancelled, or never theirs.
+        // Already acted on (e.g. in another tab), returned, cancelled, moved, or never theirs.
         if (! $this->workflow->isAwaitingReviewBy($document, $reviewer)) {
             $this->deny(WorkflowService::NO_LONGER_WAITING);
         }
 
-        $level = $document->current_review_level;
+        $level = $this->assignments->openAssignmentOf($document)->review_level;
         $validated = $request->validate([
             'action' => ['required', Rule::in($this->workflow->actionsFor($level))],
             // Every action needs the reviewer's official remarks.
             'remarks' => ['required', 'string', 'max:5000'],
             'l2_reviewer_id' => [
-                'exclude_unless:action,forward',
+                'exclude_unless:action,'.WorkflowService::ACTION_FORWARD,
                 'bail',
                 'required',
-                Rule::notIn([$reviewer->id, $document->submitted_by]),
-                Rule::exists('users', 'id')->where('role', User::ROLE_L2),
+                'integer',
+                Rule::notIn([$reviewer->id, $document->submitter_id]),
             ],
+            'mark_for_ai' => ['boolean'],
         ], [
             'action.in' => 'That action is not available at this review level.',
             'remarks.required' => 'Add your official remarks. When you return a document, they tell the Document Source what to change.',
             'l2_reviewer_id.required' => 'Select a Section Head (L2) to forward to.',
             'l2_reviewer_id.not_in' => 'Self-Review Restriction: you cannot forward a document to yourself or its submitter.',
-            'l2_reviewer_id.exists' => 'Select a valid Section Head (L2).',
         ]);
 
         // The service checks again with the document locked, and that the
-        // next reviewer is still active.
+        // next reviewer is still active and allowed.
         try {
             $message = $this->workflow->review(
                 $document,
@@ -64,6 +67,7 @@ class ReviewController extends Controller
                 $validated['action'],
                 $validated['remarks'],
                 isset($validated['l2_reviewer_id']) ? (int) $validated['l2_reviewer_id'] : null,
+                (bool) ($validated['mark_for_ai'] ?? false),
             );
         } catch (ActionBlocked $blocked) {
             $this->deny($blocked->getMessage());

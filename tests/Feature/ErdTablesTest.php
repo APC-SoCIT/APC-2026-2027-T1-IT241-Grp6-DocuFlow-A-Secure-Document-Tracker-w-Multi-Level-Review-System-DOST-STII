@@ -12,8 +12,8 @@ use App\Models\Document;
 use App\Models\DocumentType;
 use App\Models\Holiday;
 use App\Models\Notification;
-use App\Models\ReviewAssignment;
 use App\Models\Review;
+use App\Models\ReviewAssignment;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\WorkingDaySetting;
@@ -70,6 +70,14 @@ class ErdTablesTest extends TestCase
         $this->assertSame($expected, $tables);
     }
 
+    public function test_the_erd_check_lists_every_table_and_marks_the_login_columns(): void
+    {
+        $this->artisan('docuflow:erd-check')
+            ->expectsOutputToContain('login only, not in the ERD')
+            ->expectsOutputToContain("18 ERD tables, plus Laravel's own: cache, cache_locks, failed_jobs, job_batches, jobs, migrations, sessions.")
+            ->assertSuccessful();
+    }
+
     public function test_one_row_in_each_erd_table_through_the_relationships(): void
     {
         $sourceRole = Role::firstWhere('name', Role::DOCUMENT_SOURCE);
@@ -110,6 +118,7 @@ class ErdTablesTest extends TestCase
             'decided_at' => now(),
         ]);
         $assignment->update(['ended_at' => now(), 'end_reason' => ReviewAssignment::END_DECIDED, 'tat_working_days' => 0]);
+        $document->update(['status' => Document::STATUS_APPROVED]);
         $oicPeriod = $l1->absences()->create(['oic_id' => $l2->id, 'reason' => 'On leave', 'start_date' => today()]);
 
         $notification = $source->notifications()->create([

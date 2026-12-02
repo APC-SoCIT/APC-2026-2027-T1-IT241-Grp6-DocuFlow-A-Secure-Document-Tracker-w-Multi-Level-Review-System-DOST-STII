@@ -56,7 +56,7 @@ class ChecklistTest extends TestCase
     {
         $this->app->instance(NotificationService::class, new class extends NotificationService
         {
-            public function notify(int $userId, Document $document, string $message, bool $email = false): Notification
+            public function notify(User|int $receiver, string $type, string $message, ?Document $document = null, string $channel = Notification::CHANNEL_IN_SYSTEM_ONLY): Notification
             {
                 throw new RuntimeException('Simulated failure while saving.');
             }
@@ -76,7 +76,9 @@ class ChecklistTest extends TestCase
         }
 
         $this->assertSame(0, Document::count());
-        $this->assertDatabaseCount('document_revisions', 0);
+        $this->assertDatabaseCount('document_versions', 0);
+        $this->assertDatabaseCount('review_assignments', 0);
+        $this->assertDatabaseCount('reference_counters', 0);
     }
 
     public function test_a_failed_review_leaves_the_document_in_its_previous_state(): void
@@ -98,8 +100,10 @@ class ChecklistTest extends TestCase
 
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L1, $document->status);
-        $this->assertSame($this->l1->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l1->id, $document->assigned_reviewer?->id);
         $this->assertSame(0, Review::count());
+        $this->assertSame(1, $document->versions()->sole()->reviewAssignments()->count(), 'no new assignment');
+        $this->assertNull($document->openAssignment->ended_at, 'the open assignment did not end');
     }
 
     public function test_an_exe_file_is_rejected(): void
@@ -148,6 +152,6 @@ class ChecklistTest extends TestCase
         $level($this->l1)->assertInertia(fn ($page) => $page->where('review', null));
         $level($this->l2)->assertInertia(fn ($page) => $page
             ->where('review.level', 2)
-            ->where('review.l3Reviewer.name', $this->l3->name));
+            ->where('review.l3Reviewer.name', $this->l3->full_name));
     }
 }

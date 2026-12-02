@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\Document;
+use App\Models\DocumentType;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -44,7 +46,7 @@ class DocumentListTest extends TestCase
 
     private function submit(User $submitter, User $l1): Document
     {
-        return app(WorkflowService::class)->submit($submitter, 'Memo', null, null, [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']], $l1->id);
+        return app(WorkflowService::class)->submit($submitter, DocumentType::where('name', 'Memo')->firstOrFail(), null, null, [['kind' => 'Link', 'link_url' => 'https://docs.google.com/document/d/x/edit', 'check_result' => 'Checked']], $l1->id);
     }
 
     private function act(User $reviewer, Document $document, array $data): void
@@ -70,7 +72,7 @@ class DocumentListTest extends TestCase
 
     public function test_each_role_sees_only_documents_within_their_access(): void
     {
-        $otherSource = User::factory()->create(['role' => User::ROLE_DOCUMENT_SOURCE]);
+        $otherSource = User::factory()->withRole(Role::DOCUMENT_SOURCE)->create();
 
         $toSofia = $this->submit($this->source, $this->l1);          // stays with Sofia
         $toCarlo = $this->submit($this->source, $this->l1b);            // Carlo only
@@ -110,6 +112,7 @@ class DocumentListTest extends TestCase
         $this->travelTo(Carbon::parse('2026-10-05 10:00', 'Asia/Manila'));
         $document = $this->submit($this->source, $this->l1);
         $this->travelTo(Carbon::parse('2026-10-14 10:00', 'Asia/Manila'));
+        $this->artisan('docuflow:overdue-reminders')->assertSuccessful(); // the daily check
 
         $this->actingAs($this->source)->get(route('documents.index'))
             ->assertInertia(fn ($page) => $page
@@ -118,7 +121,7 @@ class DocumentListTest extends TestCase
                 ->has('documents.0.submitted_at')
                 ->where('documents.0.status', Document::STATUS_PENDING_L1)
                 ->where('documents.0.review_level', 1)
-                ->where('documents.0.assigned_reviewer', $this->l1->name)
+                ->where('documents.0.assigned_reviewer', $this->l1->full_name)
                 ->where('documents.0.tat_days', 6)
                 ->where('documents.0.tat_is_final', false)
                 ->where('documents.0.is_overdue', true));

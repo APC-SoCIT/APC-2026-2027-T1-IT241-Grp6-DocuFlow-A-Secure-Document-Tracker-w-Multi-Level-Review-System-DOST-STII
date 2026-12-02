@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Document;
 use App\Models\Notification;
+use App\Models\ReviewAssignment;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -98,7 +100,7 @@ class ResubmitTest extends TestCase
         $this->actingAs($this->source)->get(route('documents.resubmit.edit', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('resubmitTo.level', 1)
-                ->where('resubmitTo.reviewer', ['id' => $this->l1b->id, 'name' => $this->l1b->name, 'email' => $this->l1b->email])
+                ->where('resubmitTo.reviewer', ['id' => $this->l1b->id, 'name' => $this->l1b->full_name, 'email' => $this->l1b->email])
                 ->where('resubmitTo.reviewers', []));
 
         $this->resubmit($this->source, $document)->assertSessionHasNoErrors();
@@ -106,9 +108,9 @@ class ResubmitTest extends TestCase
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L1, $document->status);
         $this->assertSame(1, $document->current_review_level);
-        $this->assertSame($this->l1b->id, $document->assigned_reviewer_id);
-        $this->assertSame(Document::REVIEW_STATE_NEW, $document->review_state);
-        $this->assertTrue(Notification::where('user_id', $this->l1b->id)->where('message', 'like', '%resubmitted%')->exists());
+        $this->assertSame($this->l1b->id, $document->assigned_reviewer?->id);
+        $this->assertSame(ReviewAssignment::STATE_NEW, $document->review_state);
+        $this->assertTrue(Notification::where('receiver_id', $this->l1b->id)->where('message', 'like', '%resubmitted%')->exists());
     }
 
     public function test_an_l1_document_returned_by_the_l3_goes_back_to_the_same_l2(): void
@@ -121,7 +123,7 @@ class ResubmitTest extends TestCase
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L2, $document->status);
         $this->assertSame(2, $document->current_review_level);
-        $this->assertSame($this->l2b->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l2b->id, $document->assigned_reviewer?->id);
     }
 
     public function test_an_l2_document_goes_back_to_the_division_chief(): void
@@ -132,22 +134,22 @@ class ResubmitTest extends TestCase
 
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L3, $document->status);
-        $this->assertSame($this->l3->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l3->id, $document->assigned_reviewer?->id);
     }
 
     public function test_the_submitter_picks_another_reviewer_when_the_first_one_is_disabled(): void
     {
         $document = $this->submitAs($this->source, $this->l1);
         $this->act($this->l1, $document, 'return');
-        $this->l1->forceFill(['is_active' => false])->save();
+        $this->l1->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->source)->get(route('documents.resubmit.edit', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('resubmitTo.reviewer', null)
-                ->where('resubmitTo.previousReviewer', $this->l1->name)
+                ->where('resubmitTo.previousReviewer', $this->l1->full_name)
                 ->where('resubmitTo.label', 'Immediate Supervisor (L1)')
                 ->where('resubmitTo.reviewers', [
-                    ['id' => $this->l1b->id, 'name' => $this->l1b->name, 'email' => $this->l1b->email],
+                    ['id' => $this->l1b->id, 'name' => $this->l1b->full_name, 'email' => $this->l1b->email],
                 ]));
 
         $this->resubmit($this->source, $document)
@@ -156,24 +158,24 @@ class ResubmitTest extends TestCase
             ->assertSessionHasErrors(['first_reviewer_id' => 'Select a valid Immediate Supervisor (L1).']);
         $this->resubmit($this->source, $document, ['first_reviewer_id' => $this->l2->id])
             ->assertSessionHasErrors(['first_reviewer_id' => 'Select a valid Immediate Supervisor (L1).']);
-        $this->assertSame(0, $document->revisions()->count(), 'nothing is saved while the reviewer is missing');
+        $this->assertSame(0, $document->revision_count, 'nothing is saved while the reviewer is missing');
 
         $this->resubmit($this->source, $document, ['first_reviewer_id' => $this->l1b->id])->assertSessionHasNoErrors();
         $document->refresh();
-        $this->assertSame($this->l1b->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l1b->id, $document->assigned_reviewer?->id);
         $this->assertSame($this->l1b->id, $document->first_reviewer_id, 'the new one is the first reviewer from now on');
 
         // Returned again: back to the new first reviewer, no picker.
         $this->act($this->l1b, $document, 'return');
         $this->resubmit($this->source, $document->fresh(), ['first_reviewer_id' => $this->l1->id])->assertSessionHasNoErrors();
-        $this->assertSame($this->l1b->id, $document->fresh()->assigned_reviewer_id);
+        $this->assertSame($this->l1b->id, $document->fresh()->assigned_reviewer?->id);
     }
 
     public function test_a_first_reviewer_who_changed_role_is_replaced_too(): void
     {
         $document = $this->submitAs($this->l1, $this->l2);
         $this->act($this->l2, $document, 'return');
-        $this->l2->forceFill(['role' => User::ROLE_L3])->save();
+        $this->l2->update(['role_id' => Role::where('name', Role::DIVISION_CHIEF)->value('id')]);
 
         $this->resubmit($this->l1, $document)
             ->assertSessionHasErrors(['first_reviewer_id' => 'Select the Section Head (L2).']);
@@ -181,15 +183,15 @@ class ResubmitTest extends TestCase
 
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L2, $document->status);
-        $this->assertSame($this->l2b->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l2b->id, $document->assigned_reviewer?->id);
     }
 
     public function test_an_l2_document_goes_to_the_new_division_chief(): void
     {
         $document = $this->submitAs($this->l2, null);
         $this->act($this->l3, $document, 'return');
-        $this->l3->forceFill(['is_active' => false])->save();
-        $newChief = User::factory()->create(['role' => User::ROLE_L3]);
+        $this->l3->update(['status' => User::STATUS_DISABLED]);
+        $newChief = User::factory()->withRole(Role::DIVISION_CHIEF)->create();
 
         $this->actingAs($this->l2)->get(route('documents.resubmit.edit', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('resubmitTo.reviewer.id', $newChief->id));
@@ -197,7 +199,7 @@ class ResubmitTest extends TestCase
 
         $document->refresh();
         $this->assertSame(Document::STATUS_PENDING_L3, $document->status);
-        $this->assertSame($newChief->id, $document->assigned_reviewer_id);
+        $this->assertSame($newChief->id, $document->assigned_reviewer?->id);
         $this->assertSame($newChief->id, $document->first_reviewer_id);
     }
 
@@ -205,7 +207,7 @@ class ResubmitTest extends TestCase
     {
         $document = $this->submitAs($this->source, $this->l1);
         $this->act($this->l1, $document, 'return');
-        User::where('role', User::ROLE_L1)->update(['is_active' => false]);
+        User::withRole(Role::IMMEDIATE_SUPERVISOR)->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->source)->get(route('documents.resubmit.edit', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -216,6 +218,6 @@ class ResubmitTest extends TestCase
             ->assertSessionHasErrors(['first_reviewer_id' => 'No available reviewer']);
 
         $this->assertSame(Document::STATUS_RETURNED, $document->fresh()->status);
-        $this->assertSame(0, $document->revisions()->count());
+        $this->assertSame(0, $document->revision_count);
     }
 }

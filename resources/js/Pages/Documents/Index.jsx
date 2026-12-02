@@ -11,7 +11,7 @@ import { XIcon } from 'lucide-react';
 function ActiveFilters({ filters, statusOptions }) {
     const chips = [
         filters.search && { key: 'search', label: `“${filters.search}”` },
-        filters.status && { key: 'status', label: statusOptions[filters.status] },
+        filters.status && { key: 'status', label: filters.status },
         filters.from && { key: 'from', label: `From ${formatDate(filters.from)}` },
         filters.to && { key: 'to', label: `To ${formatDate(filters.to)}` },
     ].filter(Boolean);
@@ -55,7 +55,7 @@ function ActiveFilters({ filters, statusOptions }) {
 export default function Index({ summary, documents, filters, statusOptions }) {
     const { auth } = usePage().props;
     const filtering = Object.keys(filters).length > 0;
-    const canSubmit = auth.user.role !== 'l3';
+    const canSubmit = auth.user.role !== 'Division Chief';
 
     return (
         <AuthenticatedLayout

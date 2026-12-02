@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,9 +42,10 @@ class AuditLogTest extends TestCase
 
         $rows = AuditLog::orderBy('id')->get();
         $this->assertSame([AuditLog::LOGIN, AuditLog::LOGOUT], $rows->pluck('action')->all());
-        $this->assertSame([$user->id, $user->id], $rows->pluck('user_id')->all());
+        $this->assertSame([$user->id, $user->id], $rows->pluck('actor_id')->all());
         $this->assertNull($rows->first()->document_id);
         $this->assertNotNull($rows->first()->created_at);
+        $this->assertNotNull($user->fresh()->last_login_at, 'every successful login is recorded on the account');
     }
 
     public function test_a_blocked_login_is_recorded(): void
@@ -55,8 +57,9 @@ class AuditLogTest extends TestCase
         $this->assertGuest();
         $row = AuditLog::sole();
         $this->assertSame(AuditLog::LOGIN_BLOCKED, $row->action);
-        $this->assertSame($backup->id, $row->user_id);
-        $this->assertSame(['reason' => 'account_disabled'], $row->details);
+        $this->assertSame($backup->id, $row->actor_id);
+        $this->assertSame('The account is disabled.', $row->details);
+        $this->assertNull($backup->fresh()->last_login_at, 'a blocked login is not a login');
     }
 
     public function test_a_wrong_password_is_not_recorded(): void
@@ -66,23 +69,36 @@ class AuditLogTest extends TestCase
         $this->assertSame(0, AuditLog::count());
     }
 
-    public function test_the_service_links_the_user_document_and_details(): void
+    public function test_the_service_saves_the_actor_and_their_role_at_that_moment(): void
     {
-        $user = User::where('email', 'source@docuflow.test')->firstOrFail();
-        $document = Document::create([
-            'reference_number' => 'MEMO-2026-00001',
+        $user = User::where('email', 'l1@docuflow.test')->firstOrFail();
+        $target = User::where('email', 'source@docuflow.test')->firstOrFail();
+        $this->actingAs($target)->post(route('documents.store'), [
             'document_type' => 'Memo',
-            'submitted_by' => $user->id,
-            'status' => Document::STATUS_PENDING_L1,
-            'current_review_level' => 1,
-        ]);
+            'source_type' => 'link',
+            'links' => ['https://docs.google.com/document/d/audit/edit'],
+            'first_reviewer_id' => $user->id,
+        ])->assertSessionHasNoErrors();
+        $document = Document::sole();
 
-        $row = app(AuditService::class)->record(AuditLog::FILE_DOWNLOADED, $user, $document, ['file' => 'report.pdf']);
+        $row = app(AuditService::class)->record(AuditLog::ACCOUNT_EDITED, $user, $document, $target,
+            old: ['full_name' => 'Old'], new: ['full_name' => 'New'], details: 'Fixed a typo.')->fresh();
 
-        $row = $row->fresh();
-        $this->assertSame($document->id, $row->document_id);
-        $this->assertSame(['file' => 'report.pdf'], $row->details);
-        $this->assertNull(app(AuditService::class)->record(AuditLog::LOGOUT, null)->fresh()->details);
+        $this->assertSame([$user->id, $user->role_id, $target->id, $document->id], [$row->actor_id, $row->actor_role_id, $row->target_user_id, $row->document_id]);
+        $this->assertSame(['full_name' => 'Old'], $row->old_values);
+        $this->assertSame(['full_name' => 'New'], $row->new_values);
+        $this->assertSame('Fixed a typo.', $row->details);
+        $this->assertSame('Edited an account', $row->label());
+
+        // A later role change doesn't rewrite the row.
+        $roleThen = $user->role_id;
+        $user->update(['role_id' => Role::where('name', Role::SECTION_HEAD)->value('id')]);
+        $this->assertSame($roleThen, $row->fresh()->actor_role_id);
+
+        $system = app(AuditService::class)->record(AuditLog::LOGOUT, null)->fresh();
+        $this->assertNull($system->actor_id);
+        $this->assertNull($system->actor_role_id);
+        $this->assertNull($system->details);
     }
 
     public function test_rows_cannot_be_updated_or_deleted(): void

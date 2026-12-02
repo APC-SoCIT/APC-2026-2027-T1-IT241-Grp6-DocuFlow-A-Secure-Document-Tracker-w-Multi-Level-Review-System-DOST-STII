@@ -4,29 +4,35 @@ namespace App\Services;
 
 use App\Models\Document;
 use App\Models\Notification;
-use Illuminate\Support\Str;
+use App\Models\User;
 
 /**
- * In-system notifications. No email is sent yet.
+ * Notifications. In-system ones show in the bell; email is not sent yet, so
+ * a notification that needs email waits with email_status "Pending" until
+ * the email sender is added.
  */
 class NotificationService
 {
-    // The notifications.message column holds 255 characters.
-    private const MAX_LENGTH = 255;
-
     /**
-     * Long messages (e.g. quoting a reviewer's remarks) are shortened; the
-     * full text is on the document.
-     *
-     * @param  bool  $email  Whether this notification should also go out by
-     *                       email. Recorded at each call site for when email
-     *                       sending is added; nothing is emailed yet.
+     * @param  string  $type  One of the Notification::TYPE_ constants.
+     * @param  string  $channel  One of the Notification::CHANNEL_ constants.
      */
-    public function notify(int $userId, Document $document, string $message, bool $email = false): Notification
-    {
-        return $document->notifications()->create([
-            'user_id' => $userId,
-            'message' => Str::limit($message, self::MAX_LENGTH - 3),
+    public function notify(
+        User|int $receiver,
+        string $type,
+        string $message,
+        ?Document $document = null,
+        string $channel = Notification::CHANNEL_IN_SYSTEM_ONLY,
+    ): Notification {
+        return Notification::create([
+            'receiver_id' => $receiver instanceof User ? $receiver->id : $receiver,
+            'document_id' => $document?->id,
+            'type' => $type,
+            'message' => $message,
+            'channel' => $channel,
+            'email_status' => $channel === Notification::CHANNEL_IN_SYSTEM_ONLY
+                ? Notification::EMAIL_NOT_NEEDED
+                : Notification::EMAIL_PENDING,
         ]);
     }
 }

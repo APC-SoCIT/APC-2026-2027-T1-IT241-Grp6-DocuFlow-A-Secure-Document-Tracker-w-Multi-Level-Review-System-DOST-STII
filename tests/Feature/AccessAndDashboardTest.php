@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\ReviewAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -122,8 +123,8 @@ class AccessAndDashboardTest extends TestCase
 
         $all = $this->actingAs($this->l3)->get(route('documents.all'))->assertOk();
         $this->assertSame(2, $this->summaryValue($all, 'total'), 'counted: every document');
-        $this->assertSame(1, $this->summaryValue($all, 'status:pending_l1_review'));
-        $this->assertSame(1, $this->summaryValue($all, 'status:pending_l3_review'));
+        $this->assertSame(1, $this->summaryValue($all, 'status:Pending Level 1 Review'));
+        $this->assertSame(1, $this->summaryValue($all, 'status:Pending Level 3 Review'));
         $this->assertSame([$atLevelThree->reference_number], $this->listed($all), 'listed: only what reached Level 3');
 
         // Quick search follows the same rule.
@@ -163,8 +164,8 @@ class AccessAndDashboardTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->where('review', null)->where('canCancel', false));
 
         $row = AuditLog::where('action', AuditLog::DOCUMENT_OPENED_BY_SUPER_ADMIN)->sole();
-        $this->assertSame([$this->superAdmin->id, $document->id], [$row->user_id, $row->document_id]);
-        $this->assertSame(Document::REVIEW_STATE_NEW, $document->fresh()->review_state, 'not an opening by the reviewer');
+        $this->assertSame([$this->superAdmin->id, $document->id], [$row->actor_id, $row->document_id]);
+        $this->assertSame(ReviewAssignment::STATE_NEW, $document->fresh()->review_state, 'not an opening by the reviewer');
 
         // My documents isn't theirs: they go to All Documents.
         $this->actingAs($this->superAdmin)->get(route('documents.index'))->assertRedirect(route('documents.all'));
@@ -198,9 +199,9 @@ class AccessAndDashboardTest extends TestCase
 
         $page = $this->actingAs($this->source)->get(route('documents.index'));
         $this->assertSame(2, $this->summaryValue($page, 'submitted'));
-        $this->assertSame(2, $this->summaryValue($page, 'status:pending_l1_review'));
-        $this->assertSame(0, $this->summaryValue($page, 'status:returned_to_source'));
-        $this->assertSame(0, $this->summaryValue($page, 'status:cancelled_by_source'));
+        $this->assertSame(2, $this->summaryValue($page, 'status:Pending Level 1 Review'));
+        $this->assertSame(0, $this->summaryValue($page, 'status:Returned to Source'));
+        $this->assertSame(0, $this->summaryValue($page, 'status:Cancelled by Source'));
         $this->assertSame(1, $this->summaryValue($page, 'resubmissions'));
     }
 
@@ -220,7 +221,7 @@ class AccessAndDashboardTest extends TestCase
 
         $l1 = $this->actingAs($this->l1)->get(route('documents.index'));
         $this->assertSame(1, $this->summaryValue($l1, 'submitted'));
-        $this->assertSame(1, $this->summaryValue($l1, 'status:pending_l2_review'));
+        $this->assertSame(1, $this->summaryValue($l1, 'status:Pending Level 2 Review'));
         $this->assertSame(1, $this->summaryValue($l1, 'returned'));
         $this->assertSame(1, $this->summaryValue($l1, 'forwarded'));
         $this->assertEquals(2.5, $this->summaryValue($l1, 'tat'));
@@ -247,6 +248,7 @@ class AccessAndDashboardTest extends TestCase
         $this->actingAs($this->l1)->get(route('documents.show', $opened)); // now Ongoing
 
         $this->travelTo(Carbon::parse('2026-10-14 09:00', 'Asia/Manila')); // 6 working days later
+        $this->artisan('docuflow:overdue-reminders')->assertSuccessful(); // the daily check marks them overdue
         $queue = $this->actingAs($this->l1)->get(route('reviews.index'));
         $this->assertSame(1, $this->summaryValue($queue, 'new'));
         $this->assertSame(1, $this->summaryValue($queue, 'ongoing'));
@@ -257,10 +259,10 @@ class AccessAndDashboardTest extends TestCase
         $this->actingAs($this->l3)->get(route('reviews.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('workload', fn ($rows) => collect($rows)->pluck('pending', 'name')->all() === [
-                    $this->l1b->name => 1,
-                    $this->l1->name => 2,
+                    $this->l1b->full_name => 1,
+                    $this->l1->full_name => 2,
                     'Beejay Carpio' => 0,
-                    $this->l2->name => 0,
+                    $this->l2->full_name => 0,
                 ]));
     }
 
@@ -294,7 +296,7 @@ class AccessAndDashboardTest extends TestCase
         // Nothing matches: zero counts and no rows ("No records found").
         $none = $this->actingAs($this->l3)->get(route('documents.all', ['month' => '2026-01']));
         $this->assertSame(0, $this->summaryValue($none, 'total'));
-        $this->assertSame(0, $this->summaryValue($none, 'status:approved_complete'));
+        $this->assertSame(0, $this->summaryValue($none, 'status:Approved - Complete'));
         $this->assertNull($this->summaryValue($none, 'tat'));
         $this->assertSame([], $this->listed($none));
 

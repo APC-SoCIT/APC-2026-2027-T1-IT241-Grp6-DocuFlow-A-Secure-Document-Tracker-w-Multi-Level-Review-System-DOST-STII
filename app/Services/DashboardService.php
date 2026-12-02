@@ -3,10 +3,14 @@
 namespace App\Services;
 
 use App\Models\Document;
-use App\Models\DocumentRevision;
+use App\Models\DocumentType;
+use App\Models\DocumentVersion;
 use App\Models\Review;
+use App\Models\ReviewAssignment;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * The summary numbers on My documents, the Review queue and All Documents.
@@ -18,8 +22,6 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class DashboardService
 {
-    private const PENDING = [Document::STATUS_PENDING_L1, Document::STATUS_PENDING_L2, Document::STATUS_PENDING_L3];
-
     public function __construct(private TatService $tat) {}
 
     /**
@@ -32,19 +34,21 @@ class DashboardService
      */
     public function myDocuments(User $user): array
     {
-        $submitted = fn () => Document::where('submitted_by', $user->id);
-        $reviews = fn () => Review::where('reviewer_id', $user->id);
+        $submitted = fn () => Document::where('submitter_id', $user->id);
+        $decisions = fn (?string $decision = null) => Review::whereHas('assignment', fn (Builder $a) => $a->where('reviewer_id', $user->id))
+            ->when($decision, fn (Builder $q) => $q->where('decision', $decision));
+        $averageTat = fn () => $this->item('tat', 'Average TAT', $this->tat->averageTat(ReviewAssignment::where('reviewer_id', $user->id)), 'working days');
 
-        return match ($user->role) {
-            User::ROLE_DOCUMENT_SOURCE => [[
+        return match ($user->roleName()) {
+            Role::DOCUMENT_SOURCE => [[
                 'title' => null,
                 'items' => [
                     $this->item('submitted', 'Submitted', $submitted()->count()),
                     ...$this->statusItems($submitted()),
-                    $this->item('resubmissions', 'Resubmissions', DocumentRevision::whereIn('document_id', $submitted()->select('id'))->count()),
+                    $this->item('resubmissions', 'Resubmissions', $this->resubmissions($submitted())),
                 ],
             ]],
-            User::ROLE_L1, User::ROLE_L2 => [
+            Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD => [
                 [
                     'title' => 'Submitted by you',
                     'items' => [$this->item('submitted', 'Submitted', $submitted()->count()), ...$this->statusItems($submitted())],
@@ -52,21 +56,21 @@ class DashboardService
                 [
                     'title' => 'Your reviews',
                     'items' => [
-                        $this->item('returned', 'Returned', $reviews()->where('action', Review::ACTION_RETURN)->count()),
-                        $user->role === User::ROLE_L1
-                            ? $this->item('forwarded', 'Forwarded', $reviews()->where('action', Review::ACTION_FORWARD)->count())
-                            : $this->item('endorsed', 'Endorsed', $reviews()->where('action', Review::ACTION_ENDORSE)->count()),
-                        $this->averageTatItem($reviews()),
+                        $this->item('returned', 'Returned', $decisions(Review::DECISION_RETURNED)->count()),
+                        $user->hasRole(Role::IMMEDIATE_SUPERVISOR)
+                            ? $this->item('forwarded', 'Forwarded', $decisions(Review::DECISION_FORWARDED)->count())
+                            : $this->item('endorsed', 'Endorsed', $decisions(Review::DECISION_ENDORSED)->count()),
+                        $averageTat(),
                     ],
                 ],
             ],
-            User::ROLE_L3 => [[
+            Role::DIVISION_CHIEF => [[
                 'title' => null,
                 'items' => [
-                    $this->item('reviewed', 'Reviewed', $reviews()->count()),
-                    $this->item('returned', 'Returned', $reviews()->where('action', Review::ACTION_RETURN)->count()),
-                    $this->item('approved', 'Approved', $reviews()->where('action', Review::ACTION_APPROVE)->count()),
-                    $this->averageTatItem($reviews()),
+                    $this->item('reviewed', 'Reviewed', $decisions()->count()),
+                    $this->item('returned', 'Returned', $decisions(Review::DECISION_RETURNED)->count()),
+                    $this->item('approved', 'Approved', $decisions(Review::DECISION_APPROVED)->count()),
+                    $averageTat(),
                 ],
             ]],
             default => [],
@@ -80,15 +84,15 @@ class DashboardService
      */
     public function reviewQueue(User $user): array
     {
-        $waiting = Document::where('assigned_reviewer_id', $user->id)->whereIn('status', self::PENDING)->get();
+        $waiting = ReviewAssignment::where('reviewer_id', $user->id)->whereNull('ended_at')->with('version.document')->get();
 
         return [[
             'title' => null,
             'items' => [
-                $this->item('new', 'New', $waiting->where('review_state', Document::REVIEW_STATE_NEW)->count()),
-                $this->item('ongoing', 'Ongoing', $waiting->where('review_state', Document::REVIEW_STATE_ONGOING)->count()),
+                $this->item('new', 'New', $waiting->whereNull('opened_at')->count()),
+                $this->item('ongoing', 'Ongoing', $waiting->whereNotNull('opened_at')->count()),
                 $this->item('pending', 'Pending', $waiting->count()),
-                $this->item('overdue', 'Overdue', $waiting->filter(fn (Document $d) => $this->tat->isOverdue($d))->count()),
+                $this->item('overdue', 'Overdue', $waiting->filter(fn (ReviewAssignment $a) => $a->version->document->is_overdue)->count()),
             ],
         ]];
     }
@@ -102,12 +106,13 @@ class DashboardService
     public function workload(): array
     {
         return User::active()
-            ->whereIn('role', [User::ROLE_L1, User::ROLE_L2])
-            ->withCount(['assignedDocuments as pending' => fn (Builder $q) => $q->whereIn('status', self::PENDING)])
-            ->orderBy('role')
-            ->orderBy('name')
+            ->whereHas('role', fn (Builder $r) => $r->whereIn('name', [Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD]))
+            ->with('role')
+            ->withCount(['reviewAssignments as pending' => fn (Builder $q) => $q->whereNull('ended_at')])
+            ->orderBy('role_id')
+            ->orderBy('full_name')
             ->get()
-            ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->name, 'role' => $u->role, 'pending' => $u->pending])
+            ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->full_name, 'role' => $u->roleName(), 'pending' => $u->pending])
             ->all();
     }
 
@@ -123,19 +128,16 @@ class DashboardService
     {
         $all = fn () => $documents->clone();
 
-        if ($user->role === User::ROLE_L3) {
-            $overdue = $all()->whereIn('status', self::PENDING)->get()
-                ->filter(fn (Document $d) => $this->tat->isOverdue($d))->count();
+        if ($user->hasRole(Role::DIVISION_CHIEF)) {
+            $assignments = ReviewAssignment::whereIn('document_version_id', DocumentVersion::whereIn('document_id', $all()->select('documents.id'))->select('id'));
 
             return [
                 [
                     'title' => null,
                     'items' => [
                         $this->item('total', 'Documents', $all()->count()),
-                        $this->item('overdue', 'Overdue', $overdue),
-                        $this->averageTatItem(Review::where(fn (Builder $q) => $q
-                            ->whereIn('document_id', $all()->select('id'))
-                            ->orWhereIn('revision_id', DocumentRevision::whereIn('document_id', $all()->select('id'))->select('id')))),
+                        $this->item('overdue', 'Overdue', $all()->where('is_overdue', true)->count()),
+                        $this->item('tat', 'Average TAT', $this->tat->averageTat($assignments), 'working days'),
                     ],
                 ],
                 ['title' => 'By status', 'items' => $this->statusItems($all())],
@@ -151,36 +153,49 @@ class DashboardService
     }
 
     /**
-     * The search panel's list before anything is typed: a Document Source's
-     * latest submissions, a reviewer's latest reviewed documents (most
-     * recently reviewed first), or the Super Admin's latest submissions in
-     * DocuFlow.
+     * The search panel's list before anything is typed: a reviewer's latest
+     * reviewed documents (most recently reviewed first), otherwise the
+     * latest submissions this account can see.
      *
-     * @return array{title: string, documents: \Illuminate\Support\Collection<int, Document>}
+     * @return array{title: string, documents: Collection<int, Document>}
      */
     public function recentDocuments(User $user, int $limit = 6): array
     {
         if ($user->isReviewer()) {
-            // Each review is of the original (document_id) or of a revision.
-            $documentIds = Review::where('reviewer_id', $user->id)
-                ->with('revision:id,document_id')
+            $documentIds = ReviewAssignment::where('reviewer_id', $user->id)
+                ->whereHas('review')
+                ->with('version:id,document_id')
+                ->orderByDesc('ended_at')
                 ->orderByDesc('id')
                 ->limit($limit * 5)
                 ->get()
-                ->map(fn (Review $review) => $review->document_id ?? $review->revision?->document_id)
-                ->filter()
+                ->map(fn (ReviewAssignment $a) => $a->version->document_id)
                 ->unique()
                 ->take($limit)
                 ->values();
-            $documents = Document::whereKey($documentIds)->get()->sortBy(fn (Document $d) => $documentIds->search($d->id))->values();
+            $documents = Document::whereKey($documentIds)->with('documentType')->get()
+                ->sortBy(fn (Document $d) => $documentIds->search($d->id))
+                ->values();
 
             return ['title' => 'Recently reviewed', 'documents' => $documents];
         }
 
         return [
             'title' => $user->isSuperAdmin() ? 'Recently submitted in DocuFlow' : 'Recently submitted',
-            'documents' => Document::visibleTo($user)->latest('submitted_at')->limit($limit)->get(),
+            'documents' => Document::visibleTo($user)->with('documentType')->latest('date_submitted')->limit($limit)->get(),
         ];
+    }
+
+    /**
+     * Total resubmissions of these documents: each one's latest version − 1.
+     */
+    private function resubmissions(Builder $documents): int
+    {
+        return (int) DocumentVersion::whereIn('document_id', $documents->clone()->select('id'))
+            ->selectRaw('document_id, max(version_number) as latest')
+            ->groupBy('document_id')
+            ->get()
+            ->sum(fn ($row) => max((int) $row->latest - 1, 0));
     }
 
     /**
@@ -192,9 +207,8 @@ class DashboardService
     {
         $counts = $documents->clone()->toBase()->reorder()->selectRaw('status, count(*) as n')->groupBy('status')->pluck('n', 'status');
 
-        return collect(Document::STATUS_LABELS)
-            ->map(fn (string $label, string $status) => $this->item("status:{$status}", $label, (int) ($counts[$status] ?? 0)))
-            ->values()
+        return collect(Document::STATUSES)
+            ->map(fn (string $status) => $this->item("status:{$status}", $status, (int) ($counts[$status] ?? 0)))
             ->all();
     }
 
@@ -205,22 +219,14 @@ class DashboardService
      */
     private function typeItems(Builder $documents): array
     {
-        $counts = $documents->clone()->toBase()->reorder()->selectRaw('document_type, count(*) as n')->groupBy('document_type')->pluck('n', 'document_type');
+        $counts = $documents->clone()->toBase()->reorder()
+            ->selectRaw('document_type_id, count(*) as n')
+            ->groupBy('document_type_id')
+            ->pluck('n', 'document_type_id');
 
-        return collect(Document::TYPES)
-            ->map(fn (string $type) => $this->item('type', $type, (int) ($counts[$type] ?? 0)))
+        return DocumentType::orderBy('id')->get()
+            ->map(fn (DocumentType $type) => $this->item('type', $type->name, (int) ($counts[$type->id] ?? 0)))
             ->all();
-    }
-
-    /**
-     * The average of the reviews' TAT (working days), to one decimal; null
-     * when there are none.
-     */
-    private function averageTatItem(Builder $reviews): array
-    {
-        $average = $reviews->clone()->whereNotNull('tat_days')->avg('tat_days');
-
-        return $this->item('tat', 'Average TAT', $average === null ? null : round((float) $average, 1), 'working days');
     }
 
     /**

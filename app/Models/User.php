@@ -30,9 +30,11 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     public const STATUS_ACTIVE = 'Active';
+
     public const STATUS_DISABLED = 'Disabled';
 
     public const SUPER_ADMIN_PRIMARY = 'Primary';
+
     public const SUPER_ADMIN_BACKUP = 'Backup';
 
     /**
@@ -123,6 +125,30 @@ class User extends Authenticatable
     public function canSubmitDocuments(): bool
     {
         return in_array($this->roleName(), [Role::DOCUMENT_SOURCE, Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD], true);
+    }
+
+    /**
+     * The open OIC period where this account is the absent reviewer.
+     */
+    public function openAbsence(): ?OicPeriod
+    {
+        return $this->absences()->whereNull('end_date')->with('oic')->latest('id')->first();
+    }
+
+    /**
+     * Who is covering for this account right now, if anyone.
+     */
+    public function currentOic(): ?self
+    {
+        return $this->openAbsence()?->oic;
+    }
+
+    /**
+     * Whether this account is an OIC for someone right now.
+     */
+    public function isOic(): bool
+    {
+        return $this->oicPeriods()->whereNull('end_date')->exists();
     }
 
     /**

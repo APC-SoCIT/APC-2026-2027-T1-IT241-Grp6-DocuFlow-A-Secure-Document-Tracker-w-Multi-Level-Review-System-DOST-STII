@@ -35,8 +35,9 @@ class WorkingDaySetting extends Model
      */
     protected function casts(): array
     {
+        // effective_from stays a plain 'Y-m-d' string (no date cast), so it
+        // is stored and compared the same on SQLite and MySQL.
         return [
-            'effective_from' => 'date',
             'changed_at' => 'datetime',
             ...array_fill_keys(self::DAYS, 'boolean'),
         ];

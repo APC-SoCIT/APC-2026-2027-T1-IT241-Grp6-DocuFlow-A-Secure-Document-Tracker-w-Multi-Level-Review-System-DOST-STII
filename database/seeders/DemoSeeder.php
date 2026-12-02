@@ -5,13 +5,17 @@ namespace Database\Seeders;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\Notification;
 use App\Models\User;
+use App\Services\AssignmentService;
 use App\Services\AttachmentService;
 use App\Services\DuplicateCheck;
+use App\Services\OverdueService;
 use App\Services\WorkflowService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use ZipArchive;
@@ -26,10 +30,12 @@ use ZipArchive;
  * L1's own document starting at Level 2 and an L2's at Level 3; a document
  * returned at Level 2 and resubmitted (back at Level 1); an overdue document
  * at each level; several PDFs, and several links with "changes marked
- * completed"; and a document with a duplicate warning.
+ * completed"; a document with a duplicate warning; and a cancelled first
+ * submission corrected with another type (a new reference number).
  *
- * DESTRUCTIVE: deletes every existing document, its notifications, its
- * audit records and the uploaded files.
+ * DESTRUCTIVE: deletes every existing document with its versions,
+ * assignments, reviews, notifications and audit records, the reference
+ * counters, and the uploaded files.
  *   php artisan db:seed --class=DemoSeeder
  * A fresh local database gets it from `php artisan migrate:fresh --seed`.
  */
@@ -79,6 +85,9 @@ class DemoSeeder extends Seeder
             Carbon::setTestNow($clock);
             self::$running = false;
         }
+
+        // As the daily check would: mark the documents overdue today.
+        app(OverdueService::class)->refreshFlags();
     }
 
     private function documents(): void
@@ -194,6 +203,18 @@ class DemoSeeder extends Seeder
         $this->at(1, 11);
         $this->workflow->cancel($doc->fresh(), $this->source, 'Wrong file attached');
 
+        // H2. Cancelled, then corrected as another type: version 1, attempt 2,
+        //     with a new reference number (the old one is never used again).
+        $this->at(6, 9);
+        $doc = $this->submit($this->source, $this->l1, 'Memo', $this->files($this->pdf('Travel Report: Regional Science Fair', [
+            'Attendance and outcomes of the regional science fair.',
+        ])));
+        $this->at(6, 10);
+        $this->workflow->cancel($doc->fresh(), $this->source, 'Should be filed as a Report, not a Memo');
+        $this->at(6, 11);
+        $this->workflow->resendCancelledSubmission($doc->fresh(), $this->source, $this->type('Report'), null,
+            'Attendance and outcomes of the regional science fair.', null, $this->l1->id);
+
         // --- Overdue: more than 5 working days with one reviewer -------------
 
         // I. At Level 1 with Carlo (a Word file), not opened.
@@ -246,7 +267,8 @@ class DemoSeeder extends Seeder
         // N. The same file as A: the reviewer sees the warning.
         $this->at(1);
         $this->submit($this->source, $this->l1b, 'Report', $this->files($annualReport),
-            'Annual research output report, for the division meeting.', duplicates: new DuplicateCheck(duplicateOf: $approved));
+            'Annual research output report, for the division meeting.',
+            duplicates: new DuplicateCheck(duplicateOf: $approved, matches: [hash('sha256', $annualReport[0]) => $approved->reference_number]));
     }
 
     /**
@@ -256,9 +278,13 @@ class DemoSeeder extends Seeder
      */
     private function reset(): void
     {
-        Notification::query()->delete();
-        AuditLog::query()->whereNotNull('document_id')->delete();
-        Document::query()->delete();
+        // Children first: no foreign key deletes in cascade.
+        foreach (['ai_knowledge', 'ai_suggestions', 'ai_feedback', 'reviews', 'review_assignments', 'attachments', 'document_versions', 'notifications'] as $table) {
+            DB::table($table)->delete();
+        }
+        AuditLog::query()->whereNotNull('document_id')->toBase()->delete();
+        DB::table('documents')->delete();
+        DB::table('reference_counters')->delete();
         Storage::deleteDirectory('documents');
     }
 
@@ -282,7 +308,12 @@ class DemoSeeder extends Seeder
         ?string $otherType = null,
         DuplicateCheck $duplicates = new DuplicateCheck,
     ): Document {
-        return $this->workflow->submit($submitter, $type, $otherType, $description, $attachments, $firstReviewer?->id, $duplicates);
+        return $this->workflow->submit($submitter, $this->type($type), $otherType, $description, $attachments, $firstReviewer?->id, $duplicates);
+    }
+
+    private function type(string $name): DocumentType
+    {
+        return DocumentType::where('name', $name)->firstOrFail();
     }
 
     private function review(Document $document, User $reviewer, string $action, string $remarks, ?User $l2 = null): void
@@ -295,7 +326,7 @@ class DemoSeeder extends Seeder
      */
     private function open(Document $document, User $reviewer): void
     {
-        $this->workflow->markOpenedBy($document->fresh(), $reviewer);
+        app(AssignmentService::class)->markOpened($document->fresh(), $reviewer);
     }
 
     /**
@@ -316,8 +347,10 @@ class DemoSeeder extends Seeder
                 'kind' => Attachment::KIND_FILE,
                 'file_path' => $path,
                 'file_name' => $fileName,
-                'file_size' => strlen($contents),
-                'hash' => hash('sha256', $contents),
+                'mime_type' => ['pdf' => 'application/pdf', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'][$extension],
+                'size_bytes' => strlen($contents),
+                'content_hash' => hash('sha256', $contents),
+                'check_result' => Attachment::CHECK_CHECKED,
             ];
         }, $files);
     }
@@ -337,11 +370,11 @@ class DemoSeeder extends Seeder
      */
     private function leaveTheLatestNotificationUnread(): void
     {
-        Notification::query()->update(['is_read' => true]);
+        Notification::query()->update(['read_at' => now()]);
 
-        foreach (Document::all() as $document) {
-            $nextPerson = $document->assigned_reviewer_id ?? $document->submitted_by;
-            $document->notifications()->where('user_id', $nextPerson)->latest('id')->first()?->update(['is_read' => false]);
+        foreach (Document::with('openAssignment')->get() as $document) {
+            $nextPerson = $document->openAssignment?->reviewer_id ?? $document->submitter_id;
+            $document->notifications()->where('receiver_id', $nextPerson)->latest('id')->first()?->update(['read_at' => null]);
         }
     }
 

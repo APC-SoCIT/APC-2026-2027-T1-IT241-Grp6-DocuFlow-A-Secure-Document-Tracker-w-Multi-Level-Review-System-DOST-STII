@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use LogicException;
 
 /**
  * A reviewer's decision on one review assignment. The reviewer, level,
@@ -22,8 +23,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 class Review extends Model
 {
     public const DECISION_FORWARDED = 'Forwarded';
+
     public const DECISION_ENDORSED = 'Endorsed';
+
     public const DECISION_APPROVED = 'Approved';
+
     public const DECISION_RETURNED = 'Returned';
 
     public $timestamps = false;
@@ -39,6 +43,15 @@ class Review extends Model
             'marked_for_ai' => 'boolean',
             'decided_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Completed reviews are read-only: never changed or deleted.
+     */
+    protected static function booted(): void
+    {
+        static::updating(fn () => throw new LogicException('Reviews cannot be changed.'));
+        static::deleting(fn () => throw new LogicException('Reviews cannot be deleted.'));
     }
 
     public function assignment(): BelongsTo

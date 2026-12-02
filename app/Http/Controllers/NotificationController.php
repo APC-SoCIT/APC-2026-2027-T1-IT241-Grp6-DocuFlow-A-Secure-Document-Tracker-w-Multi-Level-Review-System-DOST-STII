@@ -17,6 +17,7 @@ class NotificationController extends Controller
     public function index(Request $request): Response
     {
         $notifications = $request->user()->notifications()
+            ->shownInSystem()
             ->with('document:id,reference_number')
             ->latest('id')
             ->limit(100)
@@ -36,8 +37,9 @@ class NotificationController extends Controller
         $user = $request->user();
 
         return response()->json([
-            'unread' => $user->notifications()->where('is_read', false)->count(),
+            'unread' => $user->notifications()->shownInSystem()->whereNull('read_at')->count(),
             'notifications' => $user->notifications()
+                ->shownInSystem()
                 ->with('document:id,reference_number')
                 ->latest('id')
                 ->limit(6)
@@ -51,11 +53,13 @@ class NotificationController extends Controller
      */
     public function read(Request $request, Notification $notification): RedirectResponse
     {
-        if ($notification->user_id !== $request->user()->id) {
+        if ($notification->receiver_id !== $request->user()->id) {
             $this->deny('That notification belongs to another account.');
         }
 
-        $notification->update(['is_read' => true]);
+        if ($notification->read_at === null) {
+            $notification->update(['read_at' => now()]);
+        }
 
         return $notification->document_id
             ? redirect()->route('documents.show', $notification->document_id)
@@ -64,7 +68,7 @@ class NotificationController extends Controller
 
     public function readAll(Request $request): RedirectResponse
     {
-        $request->user()->notifications()->where('is_read', false)->update(['is_read' => true]);
+        $request->user()->notifications()->whereNull('read_at')->update(['read_at' => now()]);
 
         // Back to wherever it was clicked: the Notifications page or the bell's popover.
         return redirect()->back(fallback: route('notifications.index'));
@@ -78,7 +82,7 @@ class NotificationController extends Controller
         return [
             'id' => $notification->id,
             'message' => $notification->message,
-            'is_read' => $notification->is_read,
+            'is_read' => $notification->read_at !== null,
             'created_at' => $notification->created_at,
             'reference_number' => $notification->document?->reference_number,
         ];

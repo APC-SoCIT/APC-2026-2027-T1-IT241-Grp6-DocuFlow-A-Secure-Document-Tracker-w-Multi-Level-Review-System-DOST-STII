@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\Notification;
+use App\Models\ReviewAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -74,6 +75,7 @@ class CancelSubmissionTest extends TestCase
     {
         $document = $this->submit();
         $reference = $document->reference_number;
+        $cancelledVersion = $document->currentVersion;
         $this->travel(1)->hours();
 
         $this->actingAs($this->source)->get(route('documents.show', $document))
@@ -87,13 +89,14 @@ class CancelSubmissionTest extends TestCase
         $document->refresh();
         $this->assertSame(Document::STATUS_CANCELLED, $document->status);
         $this->assertSame(Document::CANCELLED_FROM_SUBMISSION, $document->cancelled_from);
-        $this->assertNull($document->assigned_reviewer_id);
-        $this->assertNull($document->assigned_at, 'TAT stops');
+        $this->assertNull($document->assigned_reviewer);
+        $ended = $cancelledVersion->reviewAssignments()->sole();
+        $this->assertSame(ReviewAssignment::END_CANCELLED, $ended->end_reason, 'the assignment ends');
+        $this->assertNotNull($ended->tat_working_days, 'its TAT is saved');
         $this->assertSame($notificationsBefore, Notification::count(), 'nobody is notified of a cancellation');
-        $this->assertSame(
-            ['reason' => 'Wrong file attached', 'cancelled_from' => 'submission'],
-            AuditLog::where('action', AuditLog::SUBMISSION_CANCELLED)->sole()->details,
-        );
+        $cancelled = AuditLog::where('action', AuditLog::SUBMISSION_CANCELLED)->sole();
+        $this->assertSame('Wrong file attached', $cancelled->details);
+        $this->assertSame(['version' => 1, 'attempt' => 1], $cancelled->new_values);
 
         // Opening it (e.g. from My documents) goes to the filled-in form.
         $this->actingAs($this->source)->get(route('documents.show', $document))
@@ -104,7 +107,7 @@ class CancelSubmissionTest extends TestCase
                 ->where('document.reference_number', $reference)
                 ->where('document.document_type', 'Memo')
                 ->where('document.first_reviewer_id', $this->l1->id)
-                ->where('document.links', [$document->attachments()->value('url')])
+                ->where('document.links', [$cancelledVersion->attachments()->value('link_url')])
                 ->where('correcting.reason', 'Wrong file attached'));
 
         // Corrected: another link and another L1.
@@ -122,12 +125,18 @@ class CancelSubmissionTest extends TestCase
         $this->assertSame($reference, $document->reference_number);
         $this->assertSame(Document::STATUS_PENDING_L1, $document->status);
         $this->assertNull($document->cancelled_from);
-        $this->assertSame($this->l1b->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l1b->id, $document->assigned_reviewer?->id);
+        $this->assertSame($this->l1b->id, $document->first_reviewer_id);
         $this->assertSame('Now with the right file.', $document->description);
-        $this->assertSame([$newLink], $document->attachments()->pluck('url')->all(), 'the new attachments replace the cancelled ones');
-        $this->assertSame(0, $document->revisions()->count(), 'a correction is not a revision');
-        $this->assertTrue($document->submitted_at->isAfter($document->created_at), 'Date Submitted is the new submission');
-        $this->assertTrue(Notification::where('user_id', $this->l1b->id)->where('document_id', $document->id)->exists());
+
+        // The cancelled version is replaced by version 1, attempt 2.
+        $this->assertNotNull($cancelledVersion->fresh()->replaced_at);
+        $current = $document->currentVersion;
+        $this->assertSame([1, 2], [$current->version_number, $current->attempt_number]);
+        $this->assertSame([$newLink], $current->attachments()->pluck('link_url')->all(), 'the new attachments belong to the new attempt');
+        $this->assertSame(0, $document->revision_count, 'a correction is not a revision');
+        $this->assertTrue($document->date_submitted->isAfter($document->created_at), 'Date Submitted is the new submission');
+        $this->assertTrue(Notification::where('receiver_id', $this->l1b->id)->where('document_id', $document->id)->exists());
     }
 
     public function test_changing_the_type_gets_a_new_reference_number_and_the_old_one_is_never_reused(): void
@@ -146,17 +155,16 @@ class CancelSubmissionTest extends TestCase
 
         $document->refresh();
         $this->assertStringStartsWith('REPORT-', $document->reference_number);
-        $this->assertSame(
-            ['old' => $old, 'new' => $document->reference_number],
-            AuditLog::where('action', AuditLog::REFERENCE_NUMBER_CHANGED)->sole()->details,
-        );
+        $changed = AuditLog::where('action', AuditLog::REFERENCE_NUMBER_CHANGED)->sole();
+        $this->assertSame(['reference_number' => $old], $changed->old_values);
+        $this->assertSame(['reference_number' => $document->reference_number], $changed->new_values);
 
         // The next Memo gets 00003, not the given-up 00002.
         $next = $this->submit();
         $this->assertSame(substr($old, 0, -5).'00003', $next->reference_number);
         $this->assertNotSame($first->reference_number, $next->reference_number);
 
-        // Switching between "Other" kinds keeps the number (same type code).
+        // Switching between "Other" kinds keeps the number (same type).
         $other = $this->submit(['document_type' => 'Other', 'document_type_other' => 'Inventory']);
         $this->cancel($other);
         $this->correct($other, [
@@ -167,6 +175,7 @@ class CancelSubmissionTest extends TestCase
             'first_reviewer_id' => $this->l1->id,
         ])->assertSessionHasNoErrors();
         $this->assertSame($other->reference_number, $other->fresh()->reference_number);
+        $this->assertSame('Equipment List', $other->fresh()->other_type_name);
     }
 
     public function test_once_the_reviewer_opens_it_it_can_no_longer_be_cancelled(): void
@@ -207,7 +216,7 @@ class CancelSubmissionTest extends TestCase
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [
             'source_type' => 'link', 'links' => [$this->link()], 'change_note' => 'Fixed it.',
         ])->assertSessionHasNoErrors();
-        $dateSubmitted = $document->fresh()->submitted_at;
+        $dateSubmitted = $document->fresh()->date_submitted;
 
         $this->cancel($document->fresh(), 'Forgot the annex')->assertRedirect(route('documents.cancelled.edit', $document));
         $this->assertSame(Document::CANCELLED_FROM_RESUBMISSION, $document->fresh()->cancelled_from);
@@ -224,13 +233,14 @@ class CancelSubmissionTest extends TestCase
             ->assertSessionHasNoErrors();
 
         $document->refresh();
-        $this->assertSame(1, $document->revisions()->count(), 'still one revision');
-        $revision = $document->revisions()->sole();
-        $this->assertSame('Fixed it, with the annex.', $revision->change_note);
-        $this->assertSame($links, $revision->attachments()->pluck('url')->all());
+        $this->assertSame(1, $document->revision_count, 'still one revision');
+        $current = $document->currentVersion;
+        $this->assertSame([2, 2], [$current->version_number, $current->attempt_number], 'version 2, attempt 2');
+        $this->assertSame('Fixed it, with the annex.', $current->change_note);
+        $this->assertSame($links, $current->attachments()->pluck('link_url')->all());
         $this->assertSame(Document::STATUS_PENDING_L1, $document->status);
-        $this->assertSame($this->l1->id, $document->assigned_reviewer_id);
-        $this->assertTrue($dateSubmitted->equalTo($document->submitted_at), 'Date Submitted stays');
+        $this->assertSame($this->l1->id, $document->assigned_reviewer?->id);
+        $this->assertTrue($dateSubmitted->equalTo($document->date_submitted), 'Date Submitted stays');
     }
 
     public function test_uploaded_files_can_be_kept_or_replaced(): void
@@ -240,7 +250,7 @@ class CancelSubmissionTest extends TestCase
             'links' => [],
             'files' => [UploadedFile::fake()->createWithContent('a.pdf', '%PDF-1.4 a')],
         ]);
-        $kept = $document->attachments()->sole();
+        $kept = $document->currentVersion->attachments()->sole();
         $this->cancel($document, 'Wrong reviewer');
 
         // Only the reviewer was wrong: keep the file.
@@ -250,10 +260,13 @@ class CancelSubmissionTest extends TestCase
             'keep_files' => 1,
             'first_reviewer_id' => $this->l1b->id,
         ])->assertSessionHasNoErrors();
-        $this->assertSame([$kept->id], $document->attachments()->pluck('id')->all());
+        $copy = $document->fresh()->currentVersion->attachments()->sole();
+        $this->assertSame($kept->file_path, $copy->file_path, 'the same stored file');
+        $this->assertNotSame($kept->id, $copy->id, 'on the new attempt');
         Storage::assertExists($kept->file_path);
 
-        // Cancelled again, and this time the file is replaced: the old one is deleted.
+        // Cancelled again, and this time the file is replaced. Nothing is
+        // deleted: the replaced attempts keep their files.
         $this->cancel($document->fresh(), 'Wrong file');
         $this->correct($document, [
             'document_type' => 'Memo',
@@ -261,8 +274,10 @@ class CancelSubmissionTest extends TestCase
             'files' => [UploadedFile::fake()->createWithContent('b.pdf', '%PDF-1.4 b')],
             'first_reviewer_id' => $this->l1b->id,
         ])->assertSessionHasNoErrors();
-        $this->assertSame(['b.pdf'], $document->attachments()->pluck('file_name')->all());
-        Storage::assertMissing($kept->file_path);
+        $current = $document->fresh()->currentVersion;
+        $this->assertSame([1, 3], [$current->version_number, $current->attempt_number]);
+        $this->assertSame(['b.pdf'], $current->attachments()->pluck('file_name')->all());
+        Storage::assertExists($kept->file_path);
     }
 
     public function test_a_reviewer_opening_a_cancelled_document_sees_that_it_was_cancelled(): void

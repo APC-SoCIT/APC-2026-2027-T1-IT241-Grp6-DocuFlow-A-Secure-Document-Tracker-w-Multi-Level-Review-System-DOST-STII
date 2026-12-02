@@ -58,7 +58,7 @@ class LoginRequest extends FormRequest
         /** @var User $user */
         $user = Auth::getLastAttempted();
         if (! $user->isActive()) {
-            app(AuditService::class)->record(AuditLog::LOGIN_BLOCKED, $user, details: ['reason' => 'account_disabled']);
+            app(AuditService::class)->record(AuditLog::LOGIN_BLOCKED, $user, target: $user, details: 'The account is disabled.');
 
             throw ValidationException::withMessages([
                 'email' => $user->isSuperAdmin()

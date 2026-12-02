@@ -1,8 +1,7 @@
-import { Avatar, AvatarFallback } from '@/Components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/Components/ui/avatar';
 import { Badge } from '@/Components/ui/badge';
 import { Card, CardContent } from '@/Components/ui/card';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { ROLE_LABELS } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { Head } from '@inertiajs/react';
 
@@ -28,10 +27,8 @@ function Field({ label, children }) {
  * View Profile: read-only. The photo is an initials avatar for now.
  */
 export default function Show({ profile }) {
-    const role = ROLE_LABELS[profile.role] ?? profile.role;
-    const roleLabel = profile.super_admin_type
-        ? `${profile.super_admin_type === 'primary' ? 'Primary' : 'Backup'} ${role}`
-        : role;
+    const roleLabel = profile.super_admin_type ? `${profile.super_admin_type} ${profile.role_label}` : profile.role_label;
+    const active = profile.status === 'Active';
 
     return (
         <AuthenticatedLayout title="Profile" back={{ fallback: route('dashboard') }}>
@@ -41,6 +38,7 @@ export default function Show({ profile }) {
                 <CardContent className="space-y-6">
                     <div className="flex items-center gap-4">
                         <Avatar className="size-16 rounded-xl">
+                            {profile.profile_photo_url && <AvatarImage src={profile.profile_photo_url} alt="" />}
                             <AvatarFallback className="rounded-xl bg-muted text-lg font-semibold">
                                 {initials(profile.name)}
                             </AvatarFallback>
@@ -58,12 +56,12 @@ export default function Show({ profile }) {
                         <Field label="Account status">
                             <Badge
                                 className={cn(
-                                    profile.is_active
+                                    active
                                         ? 'bg-status-approved-bg text-status-approved'
                                         : 'bg-status-returned-bg text-status-returned',
                                 )}
                             >
-                                {profile.is_active ? 'Active' : 'Disabled'}
+                                {profile.status}
                             </Badge>
                         </Field>
                     </dl>

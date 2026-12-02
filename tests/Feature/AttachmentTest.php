@@ -9,8 +9,6 @@ use App\Models\User;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use RuntimeException;
@@ -18,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Several links or several files per submission: the limits, storage,
- * preview data, downloads, and the copy of older single attachments.
+ * preview data, and downloads.
  */
 class AttachmentTest extends TestCase
 {
@@ -79,33 +77,40 @@ class AttachmentTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $document = Document::sole();
-        $attachments = $document->attachments()->get();
+        $attachments = $document->currentVersion->attachments()->get();
         $this->assertSame(['Report.pdf', 'Annex A.pdf', 'Annex B.pdf'], $attachments->pluck('file_name')->all());
         $this->assertSame([Attachment::KIND_FILE], $attachments->pluck('kind')->unique()->values()->all());
-        $this->assertNull($attachments->first()->revision_id, 'the original submission has no revision');
+        $this->assertSame(1, $document->currentVersion->version_number, 'the original submission is version 1');
+        $this->assertSame([Attachment::CHECK_CHECKED], $attachments->pluck('check_result')->unique()->values()->all());
 
         $report = $attachments->first();
         $this->assertStringStartsWith('documents/', $report->file_path);
         Storage::assertExists($report->file_path);
-        $this->assertSame(strlen('%PDF-1.4 report'), $report->file_size);
-        $this->assertSame(hash('sha256', '%PDF-1.4 report'), $report->hash);
-        $this->assertSame(100 * 1024, $attachments[1]->file_size);
+        $this->assertSame(strlen('%PDF-1.4 report'), $report->size_bytes);
+        $this->assertSame(hash('sha256', '%PDF-1.4 report'), $report->content_hash);
+        $this->assertSame('application/pdf', $attachments[1]->mime_type);
+        $this->assertSame(100 * 1024, $attachments[1]->size_bytes);
     }
 
-    public function test_several_links_keep_their_google_file_id(): void
+    public function test_several_links_are_saved_with_their_address(): void
     {
         $this->submit([
             'source_type' => 'link',
             'links' => [
                 'https://docs.google.com/document/d/doc-ID_1/edit',
-                'https://drive.google.com/file/d/drive-ID_2/view?usp=sharing',
+                'https://docs.google.com/presentation/d/slides-ID_2/edit',
             ],
         ])->assertSessionHasNoErrors();
 
+        $attachments = Document::sole()->currentVersion->attachments()->get();
         $this->assertSame(
-            ['doc-ID_1', 'drive-ID_2'],
-            Document::sole()->attachments()->pluck('google_file_id')->all(),
+            ['https://docs.google.com/document/d/doc-ID_1/edit', 'https://docs.google.com/presentation/d/slides-ID_2/edit'],
+            $attachments->pluck('link_url')->all(),
         );
+        // The Google file ID is read from the link when checking for duplicates.
+        $this->assertSame(['doc-ID_1', 'slides-ID_2'], $attachments->map->duplicateKey()->all());
+        $this->assertSame([Attachment::CHECK_CHECKED], $attachments->pluck('check_result')->unique()->values()->all());
+        $this->assertNull($attachments->first()->content_hash, 'no hash for a link until the Google Drive check');
     }
 
     public function test_links_and_files_cannot_be_mixed(): void
@@ -133,7 +138,7 @@ class AttachmentTest extends TestCase
         $this->submit(['source_type' => 'link', 'links' => ['']])
             ->assertSessionHasErrors(['links.0' => 'Enter a link, or remove this row.']);
         $this->submit(['source_type' => 'link', 'links' => ['http://docs.google.com/document/d/a/edit']])
-            ->assertSessionHasErrors(['links.0' => 'Use a Google Workspace link from docs.google.com or drive.google.com.']);
+            ->assertSessionHasErrors(['links.0' => 'Use a Google Docs, Sheets, or Slides link.']);
         $this->submit(['source_type' => 'link', 'links' => ['https://docs.google.com.evil.example/d/a']])
             ->assertSessionHasErrors('links.0');
         $this->submit(['source_type' => 'link', 'links' => [
@@ -146,7 +151,7 @@ class AttachmentTest extends TestCase
             ->assertSessionHasErrors(['links' => 'You can attach up to 5 links.']);
         $this->submit(['source_type' => 'link', 'links' => array_slice($six, 0, 5)])
             ->assertSessionHasNoErrors();
-        $this->assertSame(5, Document::sole()->attachments()->count());
+        $this->assertSame(5, Document::sole()->currentVersion->attachments()->count());
     }
 
     public function test_file_size_and_count_limits(): void
@@ -158,7 +163,7 @@ class AttachmentTest extends TestCase
         // Four 9 MB files (36 MB) are fine.
         $this->submit(['source_type' => 'file', 'files' => array_map(fn ($i) => $this->pdf("part{$i}.pdf", 9 * 1024), range(1, 4))])
             ->assertSessionHasNoErrors();
-        $this->assertSame(4, Document::sole()->attachments()->count());
+        $this->assertSame(4, Document::sole()->currentVersion->attachments()->count());
 
         // No more than 5 files.
         $this->submit(['source_type' => 'file', 'files' => array_map(fn ($i) => $this->pdf("page{$i}.pdf", 10), range(1, 6))])
@@ -208,11 +213,10 @@ class AttachmentTest extends TestCase
             'change_note' => 'Now as PDFs.',
         ])->assertSessionHasNoErrors();
 
-        $revision = $document->revisions()->sole();
+        [$original, $revision] = $document->versions()->get()->all();
         $this->assertSame(['v2.pdf', 'v2 annex.pdf'], $revision->attachments()->pluck('file_name')->all());
-        $this->assertSame([$document->id], $revision->attachments()->pluck('document_id')->unique()->all());
-        $this->assertSame(['https://docs.google.com/document/d/v1/edit'], $document->attachments()->pluck('url')->all());
-        $this->assertSame(['v2.pdf', 'v2 annex.pdf'], $document->latestAttachments()->pluck('file_name')->all());
+        $this->assertSame(['https://docs.google.com/document/d/v1/edit'], $original->attachments()->pluck('link_url')->all());
+        $this->assertSame(['v2.pdf', 'v2 annex.pdf'], $document->fresh()->currentVersion->attachments()->pluck('file_name')->all());
 
         // The page sends each submission's attachments, for the preview and the history.
         $this->actingAs($this->l1)->get(route('documents.show', $document))
@@ -231,7 +235,7 @@ class AttachmentTest extends TestCase
             UploadedFile::fake()->create('budget.xlsx', 50, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
         ]])->assertSessionHasNoErrors();
         $document = Document::sole();
-        $docx = $document->attachments()->first();
+        $docx = $document->currentVersion->attachments()->first();
 
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -249,7 +253,7 @@ class AttachmentTest extends TestCase
     {
         $this->submit(['source_type' => 'file', 'files' => [$this->pdf('report.pdf')]]);
         $document = Document::sole();
-        $attachment = $document->attachments()->sole();
+        $attachment = $document->currentVersion->attachments()->sole();
 
         $this->actingAs($this->l1)->get(route('attachments.view', $attachment))->assertOk();
         $this->assertSame(0, AuditLog::where('action', AuditLog::FILE_DOWNLOADED)->count());
@@ -258,18 +262,17 @@ class AttachmentTest extends TestCase
         $this->actingAs($this->source)->get(route('attachments.download', $attachment))->assertOk();
 
         $rows = AuditLog::where('action', AuditLog::FILE_DOWNLOADED)->orderBy('id')->get();
-        $this->assertSame([$this->l1->id, $this->source->id], $rows->pluck('user_id')->all());
+        $this->assertSame([$this->l1->id, $this->source->id], $rows->pluck('actor_id')->all());
         $this->assertSame([$document->id], $rows->pluck('document_id')->unique()->all());
-        $this->assertSame(
-            ['attachment_id' => $attachment->id, 'file_name' => 'report.pdf', 'revision_number' => null],
-            $rows->first()->details,
-        );
+        // No file name in the audit trail.
+        $this->assertSame(['attachment_id' => $attachment->id, 'version' => 1], $rows->first()->new_values);
+        $this->assertNull($rows->first()->details);
     }
 
     public function test_downloads_follow_the_document_access_rules(): void
     {
         $this->submit(['source_type' => 'file', 'files' => [$this->pdf('report.pdf')]]);
-        $attachment = Document::sole()->attachments()->sole();
+        $attachment = Document::sole()->currentVersion->attachments()->sole();
 
         // The L2 has no part in this document yet.
         $this->actingAs($this->l2)->get(route('attachments.download', $attachment))->assertForbidden();
@@ -280,74 +283,5 @@ class AttachmentTest extends TestCase
         $this->submit(['source_type' => 'link', 'links' => ['https://docs.google.com/document/d/a/edit']]);
         $link = Attachment::where('kind', Attachment::KIND_LINK)->sole();
         $this->actingAs($this->source)->get(route('attachments.download', $link))->assertNotFound();
-    }
-
-    public function test_the_migration_copies_each_existing_link_or_file(): void
-    {
-        $migration = require database_path('migrations/2026_11_22_000002_create_attachments_table.php');
-        $migration->down();
-        $this->assertFalse(Schema::hasTable('attachments'));
-
-        // Saved the old way: one link or one file on the document or revision row.
-        $document = fn (string $ref, array $columns) => DB::table('documents')->insertGetId([
-            'reference_number' => $ref,
-            'document_type' => 'Policy Draft',
-            'status' => Document::STATUS_PENDING_L1,
-            'current_review_level' => 1,
-            'submitted_by' => $this->source->id,
-            'submitted_at' => '2026-10-01 02:00:00',
-            'created_at' => '2026-10-01 02:00:00',
-            'updated_at' => '2026-10-01 02:00:00',
-            ...$columns,
-        ]);
-        Storage::put('documents/old.pdf', '%PDF-1.4 old');
-        Storage::put('documents/revised.docx', 'PK revised');
-
-        $withLink = $document('POLICY-2026-00001', ['google_workspace_link' => 'https://docs.google.com/document/d/old-id/edit']);
-        // An early upload saved before original names were kept.
-        $withFile = $document('POLICY-2026-00002', ['file_path' => 'documents/old.pdf', 'file_name' => null]);
-        $withMissingFile = $document('POLICY-2026-00003', ['file_path' => 'documents/gone.pdf', 'file_name' => 'gone.pdf']);
-        $revisionId = DB::table('document_revisions')->insertGetId([
-            'document_id' => $withLink,
-            'revision_number' => 1,
-            'change_note' => 'Now a Word file.',
-            'file_path' => 'documents/revised.docx',
-            'file_name' => 'Revised Policy.docx',
-            'submitted_by' => $this->source->id,
-            'created_at' => '2026-10-05 02:00:00',
-            'updated_at' => '2026-10-05 02:00:00',
-        ]);
-
-        $migration->up();
-
-        $rows = DB::table('attachments')->orderBy('id')->get();
-        $this->assertCount(4, $rows);
-
-        $link = $rows->firstWhere('document_id', $withLink);
-        $this->assertSame('link', $link->kind);
-        $this->assertNull($link->revision_id);
-        $this->assertSame('https://docs.google.com/document/d/old-id/edit', $link->url);
-        $this->assertSame('old-id', $link->google_file_id);
-
-        $file = $rows->firstWhere('document_id', $withFile);
-        $this->assertSame('file', $file->kind);
-        $this->assertSame('documents/old.pdf', $file->file_path);
-        $this->assertSame('Policy Draft.pdf', $file->file_name);
-        $this->assertEquals(strlen('%PDF-1.4 old'), $file->file_size);
-        $this->assertSame(hash('sha256', '%PDF-1.4 old'), $file->hash);
-
-        $missing = $rows->firstWhere('document_id', $withMissingFile);
-        $this->assertSame('gone.pdf', $missing->file_name);
-        $this->assertNull($missing->file_size);
-        $this->assertNull($missing->hash);
-
-        $revised = $rows->firstWhere('revision_id', $revisionId);
-        $this->assertEquals($withLink, $revised->document_id);
-        $this->assertSame('Revised Policy.docx', $revised->file_name);
-        $this->assertSame('2026-10-05 02:00:00', $revised->created_at);
-
-        // The documents still show their attachment through the new relations.
-        $this->assertSame('Revised Policy.docx', Document::find($withLink)->latestAttachments()->sole()->file_name);
-        $this->assertSame('Policy Draft.pdf', Document::find($withFile)->latestAttachments()->sole()->file_name);
     }
 }

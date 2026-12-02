@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Document;
+use App\Models\ReviewAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -89,7 +90,7 @@ class DocumentHistoryTest extends TestCase
             ],
             collect($props['systemRecords'])->map(fn ($r) => [$r['title'], $r['noteLabel'], $r['note']])->all(),
         );
-        $this->assertSame($this->source->name, $props['systemRecords'][0]['by']);
+        $this->assertSame($this->source->full_name, $props['systemRecords'][0]['by']);
 
         // Everything together, in time order: what the history tab merges.
         $events = collect($props['systemRecords'])->map(fn ($r) => [Carbon::parse($r['at']), $r['title']])
@@ -103,7 +104,7 @@ class DocumentHistoryTest extends TestCase
             'Submission cancelled by the submitter',
             'Reference number changed',
             'Corrected and submitted again',
-            'Review: return',
+            'Review: Returned',
             'Revision 1',
         ], $events);
     }
@@ -141,12 +142,12 @@ class DocumentHistoryTest extends TestCase
                 ->where('document.reference_number', $document->reference_number)
                 ->where('document.document_type', 'Memo')
                 ->where('document.description', 'Leave schedule.')
-                ->where('document.submitted_by', $this->source->name)
+                ->where('document.submitted_by', $this->source->full_name)
                 ->has('document.submitted_at')
                 ->where('document.status', Document::STATUS_PENDING_L1)
                 ->where('document.review_level', 1)
-                ->where('document.assigned_reviewer', $this->l1->name)
-                ->where('document.review_state', Document::REVIEW_STATE_NEW)
+                ->where('document.assigned_reviewer', $this->l1->full_name)
+                ->where('document.review_state', ReviewAssignment::STATE_NEW)
                 ->where('document.tat_days', 0)
                 ->where('document.revision_count', 0));
     }

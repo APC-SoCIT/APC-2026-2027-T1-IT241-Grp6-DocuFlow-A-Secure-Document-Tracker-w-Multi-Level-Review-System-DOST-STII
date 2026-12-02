@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\User;
 use App\Services\DuplicateCheckService;
 use App\Services\WorkflowService;
@@ -104,8 +105,11 @@ class DuplicateCheckTest extends TestCase
 
         $ignored = AuditLog::where('action', AuditLog::DUPLICATE_WARNING_IGNORED)->sole();
         $this->assertSame($second->id, $ignored->document_id);
-        $this->assertSame($this->source->id, $ignored->user_id);
-        $this->assertSame(['warning' => 'duplicate', 'duplicate_of' => $first->reference_number], $ignored->details);
+        $this->assertSame($this->source->id, $ignored->actor_id);
+        $this->assertSame("Possible duplicate of {$first->reference_number}.", $ignored->details);
+        // Saved on the new attachment that matched.
+        $this->assertSame($first->reference_number, $second->currentVersion->attachments()->sole()->duplicate_reference);
+        $this->assertNull($first->currentVersion->attachments()->sole()->duplicate_reference);
 
         // The assigned reviewer sees it above the review card; the submitter has no review card.
         $this->actingAs($this->l1)->get(route('documents.show', $second))
@@ -138,7 +142,7 @@ class DuplicateCheckTest extends TestCase
 
         $row = AuditLog::where('action', AuditLog::DOCUMENT_SUBMITTED)->sole();
         $this->assertSame(Document::sole()->id, $row->document_id);
-        $this->assertSame(['attachments' => 2], $row->details);
+        $this->assertSame(['version' => 1, 'attachments' => 2], $row->new_values);
         $this->assertSame(0, AuditLog::where('action', AuditLog::DUPLICATE_WARNING_IGNORED)->count());
     }
 
@@ -150,15 +154,16 @@ class DuplicateCheckTest extends TestCase
         $this->resubmit($document, ['source_type' => 'file', 'files' => [$this->pdf('v1', 'renamed.pdf')]])
             ->assertRedirect(route('documents.resubmit.edit', $document))
             ->assertSessionHas('submissionWarning', ['kind' => 'unchanged']);
-        $this->assertSame(0, $document->revisions()->count());
+        $this->assertSame(0, $document->fresh()->revision_count);
 
         // Submit Anyway.
         $this->resubmit($document, ['source_type' => 'file', 'files' => [$this->pdf('v1')], 'confirm_duplicate' => 1])
             ->assertSessionHasNoErrors();
-        $this->assertSame(1, $document->revisions()->count());
+        $this->assertSame(1, $document->fresh()->revision_count);
         $this->assertSame(Document::STATUS_PENDING_L1, $document->fresh()->status);
-        $this->assertSame(['warning' => 'nothing_changed'], AuditLog::where('action', AuditLog::DUPLICATE_WARNING_IGNORED)->sole()->details);
-        $this->assertSame(['revision_number' => 1, 'attachments' => 1], AuditLog::where('action', AuditLog::DOCUMENT_RESUBMITTED)->sole()->details);
+        $this->assertSame('Nothing changed since the last submission.', AuditLog::where('action', AuditLog::DUPLICATE_WARNING_IGNORED)->sole()->details);
+        $this->assertSame(['version' => 2, 'attachments' => 1], AuditLog::where('action', AuditLog::DOCUMENT_RESUBMITTED)->sole()->new_values);
+        $this->assertTrue($document->fresh()->currentVersion->unchanged_warning, 'the version keeps the nothing-changed warning');
     }
 
     public function test_resubmitting_the_same_links_shows_nothing_changed(): void
@@ -174,7 +179,7 @@ class DuplicateCheckTest extends TestCase
         // One file more is a change.
         $this->resubmit($document, ['source_type' => 'link', 'links' => [...$links, 'https://docs.google.com/document/d/C/edit']])
             ->assertSessionMissing('submissionWarning');
-        $this->assertSame(1, $document->revisions()->count());
+        $this->assertSame(1, $document->fresh()->revision_count);
     }
 
     public function test_switching_from_links_to_files_is_a_change(): void
@@ -184,7 +189,7 @@ class DuplicateCheckTest extends TestCase
 
         $this->resubmit($document, ['source_type' => 'file', 'files' => [$this->pdf('as a pdf')]])
             ->assertSessionMissing('submissionWarning');
-        $this->assertSame(1, $document->revisions()->count());
+        $this->assertSame(1, $document->fresh()->revision_count);
     }
 
     public function test_a_resubmission_is_checked_against_other_documents_but_not_itself(): void
@@ -206,7 +211,7 @@ class DuplicateCheckTest extends TestCase
         $this->resubmit($document, ['source_type' => 'file', 'files' => [$this->pdf('v1')]])
             ->assertSessionMissing('submissionWarning');
         $this->assertNull($document->fresh()->duplicate_warning);
-        $this->assertSame(2, $document->revisions()->count());
+        $this->assertSame(2, $document->fresh()->revision_count);
     }
 
     public function test_a_file_that_cannot_be_hashed_is_skipped_and_recorded(): void
@@ -222,14 +227,14 @@ class DuplicateCheckTest extends TestCase
         $this->assertSame(['gone.pdf'], $check->unchecked);
 
         app(WorkflowService::class)->submit(
-            $this->source, 'Memo', null, null,
-            [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']],
+            $this->source, DocumentType::where('name', 'Memo')->firstOrFail(), null, null,
+            [['kind' => 'Link', 'link_url' => 'https://docs.google.com/document/d/x/edit', 'check_result' => 'Checked']],
             $this->l1->id,
             $check,
         );
         $this->assertSame(
-            ['attachments' => 1, 'files_not_checked_for_duplicates' => ['gone.pdf']],
-            AuditLog::where('action', AuditLog::DOCUMENT_SUBMITTED)->sole()->details,
+            ['version' => 1, 'attachments' => 1, 'files_not_checked_for_duplicates' => 1],
+            AuditLog::where('action', AuditLog::DOCUMENT_SUBMITTED)->sole()->new_values,
         );
     }
 }

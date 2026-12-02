@@ -18,11 +18,14 @@ class ProfileController extends Controller
 
         return Inertia::render('Profile/Show', [
             'profile' => [
-                'name' => $user->name,
+                'name' => $user->full_name,
                 'email' => $user->email,
-                'role' => $user->role,
+                'role' => $user->roleName(),
+                'role_label' => $user->roleLabel(),
                 'super_admin_type' => $user->super_admin_type,
-                'is_active' => $user->is_active,
+                'status' => $user->status,
+                // Initials are shown while there is no photo.
+                'profile_photo_url' => $user->profile_photo_url,
             ],
         ]);
     }

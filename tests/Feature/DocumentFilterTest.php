@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\User;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,10 +40,10 @@ class DocumentFilterTest extends TestCase
     {
         return app(WorkflowService::class)->submit(
             $submitter ?? $this->source,
-            $type,
+            DocumentType::where('name', $type)->firstOrFail(),
             null,
             null,
-            [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/x/edit']],
+            [['kind' => 'Link', 'link_url' => 'https://docs.google.com/document/d/x/edit', 'check_result' => 'Checked']],
             ($l1 ?? $this->l1)->id,
         );
     }
@@ -76,7 +77,7 @@ class DocumentFilterTest extends TestCase
     {
         $this->submit('Memo');
         $other = $this->submit('Other');
-        $other->update(['document_type_other' => 'Equipment Inventory']);
+        $other->update(['other_type_name' => 'Equipment Inventory']);
 
         $this->assertSame([$other->reference_number], $this->refs($this->source, ['search' => 'inventory']));
     }
@@ -102,7 +103,7 @@ class DocumentFilterTest extends TestCase
     public function test_status_and_date_submitted_filters(): void
     {
         $old = $this->submit('Memo');
-        $old->update(['submitted_at' => now()->subDays(10)]);
+        $old->update(['date_submitted' => now()->subDays(10)]);
         $returned = $this->submit('Report');
         $this->actingAs($this->l1)->post(route('reviews.store', $returned), [
             'action' => 'return', 'remarks' => 'Fix it.',

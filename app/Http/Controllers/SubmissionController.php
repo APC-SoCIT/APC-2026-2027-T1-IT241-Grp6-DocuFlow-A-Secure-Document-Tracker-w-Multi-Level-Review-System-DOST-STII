@@ -2,10 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\ActionBlocked;
 use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\User;
+use App\Services\AssignmentService;
 use App\Services\AttachmentService;
 use App\Services\DuplicateCheck;
 use App\Services\DuplicateCheckService;
@@ -29,6 +32,11 @@ class SubmissionController extends Controller
 
     private const NOT_BOTH = 'Attach Google Workspace links or files, not both.';
 
+    // The form's choice between links and files.
+    private const SOURCE_LINK = 'link';
+
+    private const SOURCE_FILE = 'file';
+
     private const REVIEWER_LABELS = [
         1 => 'Immediate Supervisor (L1)',
         2 => 'Section Head (L2)',
@@ -39,6 +47,7 @@ class SubmissionController extends Controller
         private WorkflowService $workflow,
         private AttachmentService $attachments,
         private DuplicateCheckService $duplicates,
+        private AssignmentService $assignments,
     ) {}
 
     /**
@@ -52,7 +61,7 @@ class SubmissionController extends Controller
 
         return Inertia::render('Documents/Create', [
             ...$this->attachmentProps(),
-            'documentTypes' => Document::TYPES,
+            'documentTypes' => $this->documentTypeNames(),
             'firstReview' => $this->firstReviewProps($request->user()),
         ]);
     }
@@ -78,7 +87,7 @@ class SubmissionController extends Controller
 
         $document = $this->workflow->submit(
             $submitter,
-            $validated['document_type'],
+            DocumentType::where('name', $validated['document_type'])->firstOrFail(),
             $validated['document_type_other'] ?? null,
             $validated['description'] ?? null,
             $this->attachmentRowsFrom($validated),
@@ -88,7 +97,7 @@ class SubmissionController extends Controller
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} submitted. Status: {$document->statusLabel()}.",
+            "Document {$document->reference_number} submitted. Status: {$document->status}.",
         );
     }
 
@@ -121,24 +130,28 @@ class SubmissionController extends Controller
 
         // Nothing changed, or a likely duplicate of another document: only
         // saved once the submitter confirms it.
-        $duplicates = $this->duplicateCheck($validated, $document, $document->latestAttachments());
+        $duplicates = $this->duplicateCheck($validated, $document, $this->assignments->currentVersionOf($document)->attachments);
         if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
             return redirect()->route('documents.resubmit.edit', $document)->with('submissionWarning', $duplicates->warning());
         }
 
         // Earlier attachments stay: the original and each revision keep their own.
-        $this->workflow->resubmit(
-            $document,
-            $request->user(),
-            $this->attachmentRowsFrom($validated),
-            $validated['change_note'],
-            isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
-            $duplicates,
-        );
+        try {
+            $this->workflow->resubmit(
+                $document,
+                $request->user(),
+                $this->attachmentRowsFrom($validated),
+                $validated['change_note'],
+                isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
+                $duplicates,
+            );
+        } catch (ActionBlocked $blocked) {
+            $this->deny($blocked->getMessage());
+        }
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} resubmitted. Status: {$document->statusLabel()}.",
+            "Document {$document->reference_number} resubmitted. Status: {$document->status}.",
         );
     }
 
@@ -187,33 +200,33 @@ class SubmissionController extends Controller
     public function editCancelled(Request $request, Document $document): Response
     {
         $this->authorizeCancelled($request, $document);
-        $current = $document->latestAttachments();
+        $current = $this->assignments->currentVersionOf($document)->attachments;
 
         // What the form shows about the cancelled submission.
         $correcting = [
             'reason' => AuditLog::where('document_id', $document->id)
                 ->where('action', AuditLog::SUBMISSION_CANCELLED)
                 ->latest('id')
-                ->first()?->details['reason'] ?? null,
+                ->value('details'),
             // Uploaded files can be kept instead of choosing them again.
             'files' => $current->where('kind', Attachment::KIND_FILE)
-                ->map(fn (Attachment $a) => ['name' => $a->file_name, 'size' => $a->file_size])
+                ->map(fn (Attachment $a) => ['name' => $a->file_name, 'size' => $a->size_bytes])
                 ->values(),
         ];
 
         if ($document->cancelled_from === Document::CANCELLED_FROM_SUBMISSION) {
             return Inertia::render('Documents/Create', [
                 ...$this->attachmentProps(),
-                'documentTypes' => Document::TYPES,
+                'documentTypes' => $this->documentTypeNames(),
                 'firstReview' => $this->firstReviewProps($request->user()),
                 'document' => [
                     'id' => $document->id,
                     'reference_number' => $document->reference_number,
-                    'document_type' => $document->document_type,
-                    'document_type_other' => $document->document_type_other,
+                    'document_type' => $document->documentType->name,
+                    'document_type_other' => $document->other_type_name,
                     'description' => $document->description,
-                    'source_type' => $current->first()?->kind ?? Attachment::KIND_LINK,
-                    'links' => $current->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
+                    'source_type' => $this->sourceTypeOf($current),
+                    'links' => $current->where('kind', Attachment::KIND_LINK)->pluck('link_url')->values(),
                     'first_reviewer_id' => $document->first_reviewer_id,
                 ],
                 'correcting' => $correcting,
@@ -225,7 +238,7 @@ class SubmissionController extends Controller
             'document' => $this->resubmissionDocumentProps($document),
             'resubmitTo' => $this->resubmitToProps($document),
             'lastReturn' => $document->latestReturnSummary(),
-            'correcting' => [...$correcting, 'change_note' => $document->latestRevision()?->change_note],
+            'correcting' => [...$correcting, 'change_note' => $this->assignments->currentVersionOf($document)->change_note],
         ]);
     }
 
@@ -240,9 +253,9 @@ class SubmissionController extends Controller
         $submitter = $request->user();
 
         // Keep the uploaded files instead of choosing them again.
-        $current = $document->latestAttachments();
+        $current = $this->assignments->currentVersionOf($document)->attachments;
         $keepingFiles = $request->boolean('keep_files')
-            && $request->input('source_type') === Attachment::KIND_FILE
+            && $request->input('source_type') === self::SOURCE_FILE
             && ! $request->hasFile('files')
             && $current->isNotEmpty()
             && $current->every(fn (Attachment $a) => $a->kind === Attachment::KIND_FILE);
@@ -263,7 +276,7 @@ class SubmissionController extends Controller
             $this->workflow->resendCancelledSubmission(
                 $document,
                 $submitter,
-                $validated['document_type'],
+                DocumentType::where('name', $validated['document_type'])->firstOrFail(),
                 $validated['document_type_other'] ?? null,
                 $validated['description'] ?? null,
                 $keepingFiles ? null : $this->attachmentRowsFrom($validated),
@@ -295,29 +308,29 @@ class SubmissionController extends Controller
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} {$done}. Status: {$document->statusLabel()}.",
+            "Document {$document->reference_number} {$done}. Status: {$document->status}.",
         );
     }
 
     private function authorizeResubmission(Request $request, Document $document): void
     {
-        if ($document->submitted_by !== $request->user()->id) {
+        if ($document->submitter_id !== $request->user()->id) {
             $this->deny("Only the Document Source who submitted {$document->reference_number} can resubmit it.");
         }
 
         if ($document->status !== Document::STATUS_RETURNED) {
-            $this->deny("{$document->reference_number} can only be resubmitted after it is returned. Its status is {$document->statusLabel()}.");
+            $this->deny("{$document->reference_number} can only be resubmitted after it is returned. Its status is {$document->status}.");
         }
     }
 
     private function authorizeCancelled(Request $request, Document $document): void
     {
-        if ($document->submitted_by !== $request->user()->id) {
+        if ($document->submitter_id !== $request->user()->id) {
             $this->deny("Only the submitter can correct {$document->reference_number}.");
         }
 
         if ($document->status !== Document::STATUS_CANCELLED) {
-            $this->deny("{$document->reference_number} is not cancelled. Its status is {$document->statusLabel()}.");
+            $this->deny("{$document->reference_number} is not cancelled. Its status is {$document->status}.");
         }
     }
 
@@ -336,7 +349,7 @@ class SubmissionController extends Controller
 
         return $request->validate([
             'description' => ['nullable', 'string', 'max:2000'],
-            'document_type' => ['required', Rule::in(Document::TYPES)],
+            'document_type' => ['required', Rule::in($this->documentTypeNames())],
             // "Other" needs the submitter to say what kind of document it is.
             'document_type_other' => ['exclude_unless:document_type,Other', 'required', 'string', 'max:100'],
             ...$this->attachmentRules($request, $keepingFiles),
@@ -376,18 +389,19 @@ class SubmissionController extends Controller
 
     /**
      * The attachments of the submission before the cancelled resubmission:
-     * the previous revision's, or the original's.
+     * the version before it (the previous revision, or the original).
      *
      * @return Collection<int, Attachment>
      */
     private function submissionBeforeTheCancelledOne(Document $document): Collection
     {
-        $cancelled = $document->latestRevision();
-        $previous = $document->revisions()->where('revision_number', '<', $cancelled->revision_number)
-            ->orderByDesc('revision_number')
-            ->first();
+        $cancelled = $this->assignments->currentVersionOf($document);
 
-        return $previous?->attachments()->get() ?? $document->attachments()->get();
+        return $document->versions()
+            ->whereNull('replaced_at')
+            ->where('version_number', $cancelled->version_number - 1)
+            ->first()
+            ?->attachments ?? new Collection;
     }
 
     /**
@@ -403,7 +417,7 @@ class SubmissionController extends Controller
         return [
             'level' => $level,
             'label' => self::REVIEWER_LABELS[$level],
-            'reviewers' => $this->workflow->firstReviewerOptionsFor($submitter),
+            'reviewers' => $this->people($this->workflow->firstReviewerOptionsFor($submitter)),
             'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
         ];
     }
@@ -417,13 +431,13 @@ class SubmissionController extends Controller
      */
     private function resubmissionDocumentProps(Document $document): array
     {
-        $latest = $document->latestAttachments();
+        $latest = $this->assignments->currentVersionOf($document)->attachments;
 
         return [
             'id' => $document->id,
             'reference_number' => $document->reference_number,
-            'source_type' => $latest->first()?->kind ?? Attachment::KIND_LINK,
-            'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('url')->values(),
+            'source_type' => $this->sourceTypeOf($latest),
+            'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('link_url')->values(),
         ];
     }
 
@@ -440,11 +454,42 @@ class SubmissionController extends Controller
         return [
             'level' => $level,
             'label' => self::REVIEWER_LABELS[$level],
-            'reviewer' => $goesBackTo?->only(['id', 'name', 'email']),
-            'previousReviewer' => $document->firstReviewer?->name,
-            'reviewers' => $goesBackTo ? [] : $this->workflow->resubmissionOptionsFor($document),
+            'reviewer' => $goesBackTo ? $this->people(collect([$goesBackTo]))[0] : null,
+            'previousReviewer' => $document->firstReviewer?->full_name,
+            'reviewers' => $goesBackTo ? [] : $this->people($this->workflow->resubmissionOptionsFor($document)),
             'noneAvailable' => WorkflowService::NO_AVAILABLE_REVIEWER,
         ];
+    }
+
+    /**
+     * Reviewer options as the forms show them.
+     *
+     * @param  iterable<User>  $users
+     * @return list<array{id: int, name: string, email: string}>
+     */
+    private function people(iterable $users): array
+    {
+        return collect($users)->map(fn (User $u) => ['id' => $u->id, 'name' => $u->full_name, 'email' => $u->email])->values()->all();
+    }
+
+    /**
+     * The document types for the dropdown, in their fixed order.
+     *
+     * @return list<string>
+     */
+    private function documentTypeNames(): array
+    {
+        return DocumentType::orderBy('id')->pluck('name')->all();
+    }
+
+    /**
+     * The form's "link" or "file" for a version's attachments.
+     *
+     * @param  Collection<int, Attachment>  $attachments
+     */
+    private function sourceTypeOf(Collection $attachments): string
+    {
+        return $attachments->first()?->kind === Attachment::KIND_FILE ? self::SOURCE_FILE : self::SOURCE_LINK;
     }
 
     /**
@@ -504,7 +549,7 @@ class SubmissionController extends Controller
         return [
             'source_type' => [
                 'required',
-                Rule::in([Attachment::KIND_LINK, Attachment::KIND_FILE]),
+                Rule::in([self::SOURCE_LINK, self::SOURCE_FILE]),
                 function (string $attribute, mixed $value, Closure $fail) use ($request) {
                     if (array_filter((array) $request->input('links', [])) && $request->hasFile('files')) {
                         $fail(self::NOT_BOTH);
@@ -521,7 +566,7 @@ class SubmissionController extends Controller
                 'url',
                 function (string $attribute, mixed $value, Closure $fail) {
                     if (! AttachmentService::isGoogleWorkspaceUrl($value)) {
-                        $fail('Use a Google Workspace link from docs.google.com or drive.google.com.');
+                        $fail(AttachmentService::LINK_RULE_MESSAGE);
                     }
                 },
                 'distinct',
@@ -585,7 +630,7 @@ class SubmissionController extends Controller
      */
     private function attachmentRowsFrom(array $validated): array
     {
-        return $validated['source_type'] === Attachment::KIND_LINK
+        return $validated['source_type'] === self::SOURCE_LINK
             ? $this->attachments->linkRows($validated['links'])
             : $this->attachments->storeUploads($validated['files']);
     }

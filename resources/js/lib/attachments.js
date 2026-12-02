@@ -11,7 +11,6 @@ export function linkKindLabel(url) {
     if (/\/document\//.test(url)) return 'Google Docs';
     if (/\/spreadsheets\//.test(url)) return 'Google Sheets';
     if (/\/presentation\//.test(url)) return 'Google Slides';
-    if (/drive\.google\.com/.test(url)) return 'Google Drive file';
     return 'Google Workspace link';
 }
 

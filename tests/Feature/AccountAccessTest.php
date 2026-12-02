@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Http\Middleware\NoticeExpiredSession;
 use App\Models\AuditLog;
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Session\TokenMismatchException;
@@ -43,15 +44,17 @@ class AccountAccessTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->component('Profile/Show')
-                ->where('profile.name', $this->source->name)
+                ->where('profile.name', $this->source->full_name)
                 ->where('profile.email', $this->source->email)
-                ->where('profile.role', User::ROLE_DOCUMENT_SOURCE)
-                ->where('profile.is_active', true));
+                ->where('profile.role', Role::DOCUMENT_SOURCE)
+                ->where('profile.role_label', 'Document Source')
+                ->where('profile.status', User::STATUS_ACTIVE)
+                ->where('profile.profile_photo_url', null));
 
         $admin = User::where('email', 'superadmin@docuflow.test')->firstOrFail();
         $this->actingAs($admin)->get(route('profile'))
             ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('profile.role', User::ROLE_SUPER_ADMIN)
+                ->where('profile.role', Role::SUPER_ADMIN)
                 ->where('profile.super_admin_type', User::SUPER_ADMIN_PRIMARY));
     }
 
@@ -79,7 +82,7 @@ class AccountAccessTest extends TestCase
             ->assertCookieExpired(NoticeExpiredSession::COOKIE);
 
         $row = AuditLog::where('action', AuditLog::SESSION_EXPIRED)->sole();
-        $this->assertSame($this->source->id, $row->user_id);
+        $this->assertSame($this->source->id, $row->actor_id);
 
         // The login page shows it.
         $this->get(route('login'))

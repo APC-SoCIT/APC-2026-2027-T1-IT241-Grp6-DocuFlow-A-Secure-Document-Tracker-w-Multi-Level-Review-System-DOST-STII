@@ -68,7 +68,7 @@ class DocumentDetailTest extends TestCase
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
                 ->where('document.review_level', 1)
-                ->where('document.assigned_reviewer', $this->l1->name)
+                ->where('document.assigned_reviewer', $this->l1->full_name)
                 ->where('document.tat_days', 0)
                 ->where('document.tat_is_final', false)
                 ->where('document.is_overdue', false)
@@ -77,13 +77,16 @@ class DocumentDetailTest extends TestCase
                 ->where('originalAttachments.0.kind', 'link')
                 ->where('originalAttachments.0.embed_url', 'https://docs.google.com/document/d/abc123/preview'));
 
-        // Working day 6 is Wednesday the following week: overdue (more than 5).
+        // Working day 6 is Wednesday the following week: overdue (more than 5),
+        // marked by the daily check.
         $this->travelTo(Carbon::parse('2026-10-13 10:00', 'Asia/Manila'));
+        $this->artisan('docuflow:overdue-reminders')->assertSuccessful();
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
                 ->where('document.tat_days', 5)
                 ->where('document.is_overdue', false));
         $this->travelTo(Carbon::parse('2026-10-14 10:00', 'Asia/Manila'));
+        $this->artisan('docuflow:overdue-reminders')->assertSuccessful();
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
                 ->where('document.tat_days', 6)
@@ -94,7 +97,7 @@ class DocumentDetailTest extends TestCase
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
                 ->where('document.review_level', 2)
-                ->where('document.assigned_reviewer', $this->l2->name)
+                ->where('document.assigned_reviewer', $this->l2->full_name)
                 ->where('document.tat_days', 0)
                 ->where('document.is_overdue', false));
     }
@@ -133,7 +136,7 @@ class DocumentDetailTest extends TestCase
                 ->where('document.revision_count', 1)
                 ->has('revisions', 1)
                 ->where('revisions.0.revision_number', 1)
-                ->where('revisions.0.submitted_by', $this->source->name)
+                ->where('revisions.0.submitted_by', $this->source->full_name)
                 ->where('revisions.0.change_note', 'Added the budget table.')
                 // Review remarks history: the original (null), then revision 1.
                 ->has('reviews', 2)
@@ -141,8 +144,8 @@ class DocumentDetailTest extends TestCase
                 ->where('reviews.0.remarks', 'Add the budget table.')
                 ->where('reviews.0.tat_days', 2)
                 ->where('reviews.1.revision_number', 1)
-                ->where('reviews.1.reviewer', $this->l1->name)
-                ->where('reviews.1.action', 'return')
+                ->where('reviews.1.reviewer', $this->l1->full_name)
+                ->where('reviews.1.action', 'Returned')
                 ->where('reviews.1.review_level', 1));
     }
 
@@ -154,7 +157,7 @@ class DocumentDetailTest extends TestCase
             'files' => [UploadedFile::fake()->create('Budget Proposal 2026.pdf', 100, 'application/pdf')],
         ]);
 
-        $attachment = $document->attachments()->sole();
+        $attachment = $document->currentVersion->attachments()->sole();
         $this->assertSame('Budget Proposal 2026.pdf', $attachment->file_name);
         $this->actingAs($this->source)->get(route('documents.show', $document))
             ->assertInertia(fn ($page) => $page
@@ -176,7 +179,7 @@ class DocumentDetailTest extends TestCase
         ]);
         $this->act($this->l1, $document, ['action' => 'return', 'remarks' => 'Fix page 2.']);
 
-        $attachment = $document->attachments()->sole();
+        $attachment = $document->currentVersion->attachments()->sole();
         Storage::delete($attachment->file_path);
 
         $this->actingAs($this->source)->get(route('attachments.download', $attachment))->assertNotFound();

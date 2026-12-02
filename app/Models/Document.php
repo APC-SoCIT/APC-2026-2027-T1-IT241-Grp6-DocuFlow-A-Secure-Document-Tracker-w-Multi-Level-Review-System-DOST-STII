@@ -31,10 +31,15 @@ use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 class Document extends Model
 {
     public const STATUS_PENDING_L1 = 'Pending Level 1 Review';
+
     public const STATUS_PENDING_L2 = 'Pending Level 2 Review';
+
     public const STATUS_PENDING_L3 = 'Pending Level 3 Review';
+
     public const STATUS_RETURNED = 'Returned to Source';
+
     public const STATUS_CANCELLED = 'Cancelled by Source';
+
     public const STATUS_APPROVED = 'Approved - Complete';
 
     public const STATUSES = [
@@ -46,8 +51,16 @@ class Document extends Model
         self::STATUS_APPROVED,
     ];
 
+    // The status of a document waiting at each review level.
+    public const PENDING_BY_LEVEL = [
+        1 => self::STATUS_PENDING_L1,
+        2 => self::STATUS_PENDING_L2,
+        3 => self::STATUS_PENDING_L3,
+    ];
+
     // What a Cancelled by Source document had cancelled.
     public const CANCELLED_FROM_SUBMISSION = 'submission';
+
     public const CANCELLED_FROM_RESUBMISSION = 'resubmission';
 
     /**
@@ -142,18 +155,21 @@ class Document extends Model
     /**
      * Documents this account can see and open. Same rule as isVisibleTo():
      * - Document Source: the documents they submitted.
-     * - Immediate Supervisor (L1), Section Head (L2): submitted by them,
-     *   assigned to them now, or reviewed by them.
-     * - Division Chief (L3): documents that reached Level 3.
+     * - Immediate Supervisor (L1), Section Head (L2): submitted by them, or
+     *   any review assignment to them (now or before, also as OIC).
+     * - Division Chief (L3): documents with any assignment at Level 3.
      * - Super Admin: every document.
      */
     public function scopeVisibleTo(Builder $query, User $user): void
     {
-        match ($user->role) {
-            User::ROLE_SUPER_ADMIN => null,
-            User::ROLE_L3 => $query->reachedLevelThree(),
-            User::ROLE_DOCUMENT_SOURCE => $query->where('submitted_by', $user->id),
-            default => $query->mine($user),
+        match ($user->roleName()) {
+            Role::SUPER_ADMIN => null,
+            Role::DIVISION_CHIEF => $query->reachedLevelThree(),
+            Role::DOCUMENT_SOURCE => $query->where('submitter_id', $user->id),
+            Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD => $query->where(fn (Builder $q) => $q
+                ->where('submitter_id', $user->id)
+                ->orWhere(fn (Builder $q) => $q->assignedTo($user))),
+            default => $query->whereRaw('1 = 0'),
         };
     }
 
@@ -167,90 +183,69 @@ class Document extends Model
 
         $query->where(fn (Builder $q) => $q
             ->where('reference_number', 'like', $like)
-            ->orWhere('document_type', 'like', $like)
-            ->orWhere('document_type_other', 'like', $like)
+            ->orWhereHas('documentType', fn (Builder $t) => $t->where('name', 'like', $like))
+            ->orWhere('other_type_name', 'like', $like)
             ->orWhere('description', 'like', $like)
-            ->orWhereHas('submitter', fn (Builder $s) => $s->where('name', 'like', $like)));
+            ->orWhereHas('submitter', fn (Builder $s) => $s->where('full_name', 'like', $like)));
     }
 
     /**
-     * "My documents": submitted by this account, assigned to it now, or
-     * reviewed by it.
+     * Documents with a review assignment (now or before) to this account.
      */
-    public function scopeMine(Builder $query, User $user): void
+    public function scopeAssignedTo(Builder $query, User $user): void
     {
-        $query->where(fn (Builder $q) => $q
-            ->where('submitted_by', $user->id)
-            ->orWhere('assigned_reviewer_id', $user->id)
-            ->orWhere(fn (Builder $q) => $q->reviewedBy($user)));
+        $query->whereHas('versions.reviewAssignments', fn (Builder $a) => $a->where('reviewer_id', $user->id));
     }
 
     /**
-     * Documents that reached Level 3: waiting there now (including an L2's
-     * own document, which starts there), reviewed there before, or approved.
+     * Documents that reached Level 3: any review assignment at Level 3.
      */
     public function scopeReachedLevelThree(Builder $query): void
     {
-        $atLevelThree = fn (Builder $r) => $r->where('review_level', 3);
-
-        $query->where(fn (Builder $q) => $q
-            ->where('current_review_level', 3)
-            ->orWhere('status', self::STATUS_APPROVED)
-            ->orWhereHas('originalReviews', $atLevelThree)
-            ->orWhereHas('revisions.reviews', $atLevelThree));
+        $query->whereHas('versions.reviewAssignments', fn (Builder $a) => $a->where('review_level', 3));
     }
 
     /**
-     * Documents this account reviewed, on the original submission or on a revision.
-     */
-    public function scopeReviewedBy(Builder $query, User $user): void
-    {
-        $byUser = fn (Builder $r) => $r->where('reviewer_id', $user->id);
-
-        $query->where(fn (Builder $q) => $q
-            ->whereHas('originalReviews', $byUser)
-            ->orWhereHas('revisions.reviews', $byUser));
-    }
-
-    /**
-     * Whether this account can open the document. Same rule as
-     * scopeVisibleTo(). While a document is Cancelled by Source, its first
-     * reviewer can still open it, to see that it was cancelled (it no longer
-     * has an assigned reviewer).
+     * Whether this account can open the document. Same rule as scopeVisibleTo().
      */
     public function isVisibleTo(User $user): bool
     {
-        if ($this->status === self::STATUS_CANCELLED && $this->first_reviewer_id === $user->id) {
-            return true;
-        }
-
-        return match ($user->role) {
-            User::ROLE_SUPER_ADMIN => true,
-            User::ROLE_DOCUMENT_SOURCE => $this->submitted_by === $user->id,
-            User::ROLE_L3 => static::whereKey($this->id)->reachedLevelThree()->exists(),
-            default => $this->submitted_by === $user->id
-                || $this->assigned_reviewer_id === $user->id
-                || $this->reviews()->where('reviewer_id', $user->id)->exists(),
-        };
+        return static::whereKey($this->id)->visibleTo($user)->exists();
     }
 
     /**
-     * Who returned the document most recently, when, and their remarks.
+     * Who returned the document most recently (a reviewer, or the system),
+     * when, and why.
      *
-     * @return array{reviewer: string, review_level: int, remarks: ?string, returned_at: mixed}|null
+     * @return array{reviewer: string, review_level: ?int, remarks: ?string, returned_at: mixed}|null
      */
     public function latestReturnSummary(): ?array
     {
-        $review = $this->reviews()->with('reviewer:id,name')
-            ->where('action', Review::ACTION_RETURN)
+        $review = Review::with('assignment.reviewer:id,full_name')
+            ->where('decision', Review::DECISION_RETURNED)
+            ->whereHas('assignment.version', fn (Builder $v) => $v->where('document_id', $this->id))
+            ->latest('decided_at')
+            ->latest('id')
+            ->first();
+        $system = AuditLog::where('document_id', $this->id)
+            ->where('action', AuditLog::DOCUMENT_RETURNED_BY_SYSTEM)
             ->latest('id')
             ->first();
 
+        if ($system && (! $review || $system->created_at->gte($review->decided_at))) {
+            return [
+                'reviewer' => 'System',
+                'review_level' => null,
+                'remarks' => $system->details,
+                'returned_at' => $system->created_at,
+            ];
+        }
+
         return $review ? [
-            'reviewer' => $review->reviewer->name,
-            'review_level' => $review->review_level,
-            'remarks' => $review->remarks,
-            'returned_at' => $review->created_at,
+            'reviewer' => $review->assignment->reviewer->full_name,
+            'review_level' => $review->assignment->review_level,
+            'remarks' => $review->official_remarks,
+            'returned_at' => $review->decided_at,
         ] : null;
     }
 

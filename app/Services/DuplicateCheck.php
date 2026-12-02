@@ -10,14 +10,16 @@ use App\Models\Document;
 final readonly class DuplicateCheck
 {
     /**
-     * @param  Document|null  $duplicateOf  Another document with the same file or Google file.
+     * @param  Document|null  $duplicateOf  The earliest other document with the same file or Google file.
      * @param  bool  $unchanged  A resubmission with exactly the same files or links as the last submission.
      * @param  list<string>  $unchecked  Files that couldn't be hashed, so weren't checked.
+     * @param  array<string, string>  $matches  Each matching file hash or Google file ID => the reference number it matched.
      */
     public function __construct(
         public ?Document $duplicateOf = null,
         public bool $unchanged = false,
         public array $unchecked = [],
+        public array $matches = [],
     ) {}
 
     /**
@@ -43,10 +45,11 @@ final readonly class DuplicateCheck
     }
 
     /**
-     * What is saved on the document once the submitter submits anyway.
+     * The reference number an attachment with this hash or Google file ID
+     * matched, saved on it when the submitter submits anyway.
      */
-    public function documentWarning(): ?string
+    public function referenceFor(?string $key): ?string
     {
-        return $this->duplicateOf ? "Possible duplicate of {$this->duplicateOf->reference_number}" : null;
+        return $key !== null ? ($this->matches[$key] ?? null) : null;
     }
 }

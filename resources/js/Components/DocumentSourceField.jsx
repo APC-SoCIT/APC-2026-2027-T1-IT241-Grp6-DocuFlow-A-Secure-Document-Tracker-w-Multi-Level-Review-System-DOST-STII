@@ -149,7 +149,7 @@ function LinksInput({ form, clear, googleAccountEmail, limits }) {
             {overLimit && <FieldError message={`You can attach up to ${limits.maxLinks} links.`} />}
 
             <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-[13px] leading-relaxed">
-                Before submitting, give the reviewer <strong>Commenter</strong> access and share each file with{' '}
+                Use a Google Docs, Sheets, or Slides link. Before submitting, give the reviewer <strong>Commenter</strong> access and share each file with{' '}
                 <strong className="break-words">{googleAccountEmail}</strong> as <strong>Viewer</strong>.
             </p>
         </div>

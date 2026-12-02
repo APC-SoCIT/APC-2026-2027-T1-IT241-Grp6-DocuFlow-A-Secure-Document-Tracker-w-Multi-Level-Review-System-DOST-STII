@@ -3,7 +3,7 @@ import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Skeleton } from '@/Components/ui/skeleton';
 import { formatDate } from '@/lib/format';
-import { STATUS_LABELS } from '@/lib/status';
+import { STATUSES } from '@/lib/status';
 import { cn } from '@/lib/utils';
 import { router, usePage } from '@inertiajs/react';
 import axios from 'axios';
@@ -16,7 +16,7 @@ const RECENT_KEY = 'docuflow.recentSearches';
 // Where "See all results" goes: the list that matches what the account can
 // find. The Division Chief and the Super Admin search All Documents.
 function listFor(role) {
-    return ['l3', 'super_admin'].includes(role)
+    return ['Division Chief', 'Super Admin'].includes(role)
         ? { route: 'documents.all', component: 'Documents/All' }
         : { route: 'documents.index', component: 'Documents/Index' };
 }
@@ -251,13 +251,13 @@ export default function GlobalSearch() {
                             <FilterChip active={!values.status} onClick={() => setField('status', '')}>
                                 All
                             </FilterChip>
-                            {Object.entries(STATUS_LABELS).map(([value, label]) => (
+                            {STATUSES.map((value) => (
                                 <FilterChip
                                     key={value}
                                     active={values.status === value}
                                     onClick={() => update('status', value)}
                                 >
-                                    {label}
+                                    {value}
                                 </FilterChip>
                             ))}
                         </FilterRow>

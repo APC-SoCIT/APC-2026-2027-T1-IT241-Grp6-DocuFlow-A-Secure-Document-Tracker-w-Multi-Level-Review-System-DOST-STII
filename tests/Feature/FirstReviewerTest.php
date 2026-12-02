@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\Document;
+use App\Models\DocumentType;
 use App\Models\Notification;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\WorkflowService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -71,8 +73,8 @@ class FirstReviewerTest extends TestCase
                 ->where('firstReview.level', 1)
                 ->where('firstReview.label', 'Immediate Supervisor (L1)')
                 ->where('firstReview.reviewers', [
-                    ['id' => $this->l1b->id, 'name' => $this->l1b->name, 'email' => $this->l1b->email],
-                    ['id' => $this->l1->id, 'name' => $this->l1->name, 'email' => $this->l1->email],
+                    ['id' => $this->l1b->id, 'name' => $this->l1b->full_name, 'email' => $this->l1b->email],
+                    ['id' => $this->l1->id, 'name' => $this->l1->full_name, 'email' => $this->l1->email],
                 ]));
 
         // An L1 picks a Section Head (L2).
@@ -90,7 +92,7 @@ class FirstReviewerTest extends TestCase
                 ->where('firstReview.level', 3)
                 ->where('firstReview.label', 'Division Chief (L3)')
                 ->where('firstReview.reviewers', [
-                    ['id' => $this->l3->id, 'name' => $this->l3->name, 'email' => $this->l3->email],
+                    ['id' => $this->l3->id, 'name' => $this->l3->full_name, 'email' => $this->l3->email],
                 ]));
     }
 
@@ -103,8 +105,8 @@ class FirstReviewerTest extends TestCase
         $this->assertSame(1, $document->current_review_level);
         $this->assertSame(1, $document->first_review_level);
         $this->assertSame($this->l1b->id, $document->first_reviewer_id);
-        $this->assertSame($this->l1b->id, $document->assigned_reviewer_id);
-        $this->assertTrue(Notification::where('user_id', $this->l1b->id)->where('document_id', $document->id)->exists());
+        $this->assertSame($this->l1b->id, $document->assigned_reviewer?->id);
+        $this->assertTrue(Notification::where('receiver_id', $this->l1b->id)->where('document_id', $document->id)->exists());
 
         // A Section Head can't be picked as the first reviewer.
         $this->submitAs($this->source, $this->l2)
@@ -125,14 +127,14 @@ class FirstReviewerTest extends TestCase
         $this->assertSame(Document::STATUS_PENDING_L2, $document->status);
         $this->assertSame(2, $document->current_review_level);
         $this->assertSame(2, $document->first_review_level);
-        $this->assertSame($this->l2b->id, $document->assigned_reviewer_id);
+        $this->assertSame($this->l2b->id, $document->assigned_reviewer?->id);
 
         // The L2 reviews it as usual: Endorse to the L3, who approves.
         $this->actingAs($this->l2b)->get(route('documents.show', $document))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('review.level', 2)
                 ->where('document.review_level', 2)
-                ->where('review.l3Reviewer.name', $this->l3->name));
+                ->where('review.l3Reviewer.name', $this->l3->full_name));
         $this->act($this->l2b, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id])
             ->assertSessionHasErrors('action');
         $this->act($this->l2b, $document, ['action' => 'endorse'])->assertSessionHasNoErrors();
@@ -141,7 +143,7 @@ class FirstReviewerTest extends TestCase
 
         // Level 1 never shows up.
         $this->assertSame(Document::STATUS_APPROVED, $document->fresh()->status);
-        $this->assertSame([2, 3], $document->reviews()->orderBy('id')->pluck('review_level')->all());
+        $this->assertSame([2, 3], $this->reviewsOf($document)->with('assignment')->get()->pluck('assignment.review_level')->all());
     }
 
     public function test_an_l2_goes_straight_to_the_division_chief(): void
@@ -154,18 +156,18 @@ class FirstReviewerTest extends TestCase
         $this->assertSame(3, $document->current_review_level);
         $this->assertSame(3, $document->first_review_level);
         $this->assertSame($this->l3->id, $document->first_reviewer_id);
-        $this->assertSame($this->l3->id, $document->assigned_reviewer_id);
-        $this->assertTrue(Notification::where('user_id', $this->l3->id)->where('document_id', $document->id)->exists());
+        $this->assertSame($this->l3->id, $document->assigned_reviewer?->id);
+        $this->assertTrue(Notification::where('receiver_id', $this->l3->id)->where('document_id', $document->id)->exists());
 
         // The L3 can return it or approve it.
         $this->act($this->l3, $document, ['action' => 'return', 'remarks' => 'Add the annex.'])->assertSessionHasNoErrors();
         $this->assertSame(Document::STATUS_RETURNED, $document->fresh()->status);
-        $this->assertSame([3], $document->reviews()->pluck('review_level')->all());
+        $this->assertSame([3], $this->reviewsOf($document)->with('assignment')->get()->pluck('assignment.review_level')->all());
     }
 
     public function test_no_available_reviewer(): void
     {
-        User::where('role', User::ROLE_L1)->update(['is_active' => false]);
+        User::withRole(Role::IMMEDIATE_SUPERVISOR)->update(['status' => User::STATUS_DISABLED]);
 
         $this->actingAs($this->source)->get(route('documents.create'))
             ->assertInertia(fn (AssertableInertia $page) => $page
@@ -175,7 +177,7 @@ class FirstReviewerTest extends TestCase
             ->assertSessionHasErrors(['first_reviewer_id' => 'No available reviewer']);
 
         // Same for a Section Head when the Division Chief is disabled.
-        $this->l3->forceFill(['is_active' => false])->save();
+        $this->l3->update(['status' => User::STATUS_DISABLED]);
         $this->submitAs($this->l2, null)
             ->assertSessionHasErrors(['first_reviewer_id' => 'No available reviewer']);
 
@@ -188,10 +190,10 @@ class FirstReviewerTest extends TestCase
 
         app(WorkflowService::class)->submit(
             $this->l1,
-            'Memo',
+            DocumentType::where('name', 'Memo')->firstOrFail(),
             null,
             null,
-            [['kind' => 'link', 'url' => 'https://docs.google.com/document/d/abc/edit']],
+            [['kind' => 'Link', 'link_url' => 'https://docs.google.com/document/d/abc/edit', 'check_result' => 'Checked']],
             $this->l1b->id, // an L1, but an L1's document goes to an L2
         );
     }

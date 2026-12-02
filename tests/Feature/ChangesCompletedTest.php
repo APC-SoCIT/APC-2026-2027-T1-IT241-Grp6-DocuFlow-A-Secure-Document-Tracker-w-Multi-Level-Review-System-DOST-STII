@@ -74,21 +74,22 @@ class ChangesCompletedTest extends TestCase
             ->assertSessionHas('success', 'The current reviewer was notified.');
 
         // The reviewer holding it now (the L2) is told.
-        $this->assertTrue(Notification::where('user_id', $this->l2->id)
+        $this->assertTrue(Notification::where('receiver_id', $this->l2->id)
             ->where('document_id', $document->id)
-            ->where('message', "{$this->source->name} marked the changes on {$document->reference_number} as completed.")
+            ->where('message', "{$this->source->full_name} marked the changes on {$document->reference_number} as completed.")
             ->exists());
         $row = AuditLog::where('action', AuditLog::CHANGES_MARKED_COMPLETED)->sole();
-        $this->assertSame(['note' => 'Fixed the table on page 3'], $row->details);
-        $this->assertSame($this->source->id, $row->user_id);
+        $this->assertSame('Fixed the table on page 3', $row->details);
+        $this->assertSame($this->source->id, $row->actor_id);
 
         // Nothing else changes.
         $after = $document->fresh();
-        foreach (['status', 'current_review_level', 'assigned_reviewer_id', 'review_state'] as $field) {
+        foreach (['status', 'current_review_level', 'review_state', 'revision_count'] as $field) {
             $this->assertSame($before->{$field}, $after->{$field}, "{$field} stays the same");
         }
-        $this->assertTrue($before->assigned_at->equalTo($after->assigned_at), 'the TAT keeps running from the same start');
-        $this->assertSame(0, $after->revisions()->count());
+        $this->assertTrue($before->openAssignment->is($after->openAssignment), 'the same assignment: the TAT keeps running from the same start');
+        $this->assertSame(1, $after->versions()->count(), 'no new version');
+        $this->assertTrue(Notification::where('type', Notification::TYPE_CHANGES_COMPLETED)->where('channel', Notification::CHANNEL_IN_SYSTEM_ONLY)->exists());
 
         // The L2 sees it in the history as a system record.
         $this->actingAs($this->l2)->get(route('documents.show', $document))
@@ -96,7 +97,7 @@ class ChangesCompletedTest extends TestCase
                 ->has('systemRecords', 1)
                 ->where('systemRecords.0.title', 'Changes marked completed by the submitter')
                 ->where('systemRecords.0.note', 'Fixed the table on page 3')
-                ->where('systemRecords.0.by', $this->source->name)
+                ->where('systemRecords.0.by', $this->source->full_name)
                 ->where('canMarkChangesCompleted', false));
     }
 
