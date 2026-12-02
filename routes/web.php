@@ -75,6 +75,10 @@ Route::middleware('auth')->group(function () {
             ->name('audit-trail.export');
         Route::get('/users', [UserAccountController::class, 'index'])
             ->name('users.index');
+        Route::post('/users', [UserAccountController::class, 'store'])
+            ->name('users.store');
+        Route::put('/users/{user}', [UserAccountController::class, 'update'])
+            ->name('users.update');
         Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])
             ->name('holiday-calendar.index');
         Route::get('/ai-settings', [AiSettingsController::class, 'index'])

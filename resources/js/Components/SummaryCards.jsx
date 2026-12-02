@@ -14,6 +14,8 @@ import {
     TimerIcon,
     TriangleAlertIcon,
     Undo2Icon,
+    UsersIcon,
+    UserXIcon,
 } from 'lucide-react';
 
 const PENDING = { icon: ClockIcon, tone: 'bg-status-pending-bg text-status-pending' };
@@ -38,6 +40,8 @@ const LOOK = {
     returned: RETURNED,
     approved: APPROVED,
     overdue: { icon: TriangleAlertIcon, tone: RETURNED.tone },
+    role: { icon: UsersIcon, tone: NEUTRAL },
+    disabled: { icon: UserXIcon, tone: RETURNED.tone },
     'status:Pending Level 1 Review': PENDING,
     'status:Pending Level 2 Review': PENDING,
     'status:Pending Level 3 Review': PENDING,
