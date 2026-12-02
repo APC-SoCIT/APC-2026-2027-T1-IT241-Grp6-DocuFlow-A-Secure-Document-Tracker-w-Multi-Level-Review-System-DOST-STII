@@ -1,0 +1,112 @@
+@startuml Component_Diagram_Review_Document
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - Review Document
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(reviewController, "Review Controller", "Laravel Controller", "Handles Review Document, including View Document. Opens the document assigned to the reviewer or their OIC and marks it Ongoing, and returns its details, history, warnings, AI feedback for the reviewer's level, and the next-reviewer list with their OICs. Requires the official remarks and a response to every AI suggestion, then processes Forward, Endorse, Approve, or Return.")
+
+    Component(overdueCheck, "Overdue Check", "Laravel Scheduled Command", "Runs on every working day. Finds reviews past five working days, marks them as overdue, and sends a reminder to the assigned reviewer and the submitter, and for Level 2 reviews, also to the Division Chief (L3) or their OIC.")
+
+    Component(aiKnowledgeService, "AI Knowledge Service", "Laravel Service", "Adds the remarks marked for AI knowledge review and the AI suggestions marked Modify or Flag to Pending AI Knowledge for the Super Admin (never for Other), and saves every AI response for the response summary.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(workflowService, "Workflow & Routing Service", "Laravel Service", "Generates reference numbers, saves documents and revisions, and routes them L1, L2, L3, starting at the first level that applies to the submitter. Sends documents to a reviewer's OIC unless the OIC is the submitter or already reviewed them. Also cancels submissions, and moves waiting documents to a replacement reviewer, an OIC, or the new Division Chief (L3), returning them only if no one can take them.")
+
+    Component(notificationService, "Notification Service", "Laravel Service / Queued Job", "Saves the in-system notification. Sends an email in the background through the DocuFlow Gmail account only for new review assignments, returns, overdue reminders, and account changes, recording any delivery failure. Sends only the email to an account that was disabled.")
+
+    Component(fileService, "Document File Service", "Laravel Service", "Saves uploaded files to private storage, and opens or downloads them only after an access check.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+    Component(tatService, "TAT Service", "Laravel Service", "Starts and stops each reviewer's TAT and counts it in working days from the next working day, following the working-days setting (Monday to Thursday by default). Does not count holidays, special non-working days, work suspensions, or the time waiting for the submitter to revise.")
+
+}
+
+System_Ext(googleWorkspace, "Google Workspace", "Handles Sign in with Google (including staff who use a personal Gmail account), lets DocuFlow's own account read only the files shared with it, shows previews of Google Workspace files, and delivers email notifications through Gmail.")
+
+ContainerDb(fileStorage, "Uploaded File Storage", "Private Laravel file storage (application server disk)", "Keeps uploaded PDF, DOCX, and XLSX files (up to 10MB each and 100MB per submission) exactly as submitted. Files are opened or downloaded only through the backend after an access check.")
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+' Keep the scheduled Overdue Check in the controller row
+Lay_D(accessMiddleware, overdueCheck)
+Lay_R(reviewController, overdueCheck)
+Lay_D(overdueCheck, workflowService)
+
+Lay_R(notificationService, fileService)
+Lay_R(fileService, auditService)
+Lay_R(auditService, workflowService)
+Lay_R(workflowService, aiKnowledgeService)
+
+Lay_R(googleWorkspace, database)
+Lay_R(database, fileStorage)
+
+' Keep the TAT Service under the Workflow & Routing Service, above the data stores
+Lay_D(workflowService, tatService)
+Lay_D(tatService, database)
+Lay_D(tatService, googleWorkspace)
+
+' Top rows
+
+Rel_D(frontend, accessMiddleware, "Sends review requests", "HTTPS / JSON")
+
+Rel_D(frontend, googleWorkspace, "Shows previews of\nGoogle Workspace files\nand opens them in a\nnew tab", "HTTPS")
+
+Rel_D(accessMiddleware, reviewController, "Passes allowed requests\n(assigned reviewer or\nOIC only)")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+' Review Controller to the services
+
+Rel_D(reviewController, workflowService, "Saves the review;\nforwards, endorses,\napproves, or returns it")
+
+Rel_D(reviewController, aiKnowledgeService, "Sends the AI responses\nand marked remarks")
+
+Rel_D(reviewController, notificationService, "Notifies the next\nreviewer, the submitter,\nand on Return, the\nearlier reviewers")
+
+Rel_D(reviewController, fileService, "Opens or downloads the\nuploaded files")
+
+Rel_D(reviewController, auditService, "Records Forward,\nEndorse, Approve,\nReturn, and file\ndownloads")
+
+Rel_D(reviewController, database, "Reads the document, AI\nfeedback, warnings, and\nnext reviewers", "SQL")
+
+' Overdue Check
+
+Rel_D(overdueCheck, tatService, "Finds reviews past five\nworking days")
+
+Rel_D(overdueCheck, notificationService, "Sends the overdue\nreminders every\nworking day")
+
+Rel_D(overdueCheck, database, "Marks documents\nas overdue", "SQL")
+
+' Services to each other
+
+Rel_D(workflowService, tatService, "Stops and starts TAT")
+
+' Down to external systems and data stores
+
+Rel_D(workflowService, database, "Writes review records,\nstatus, and assignments;\nreads OIC periods", "SQL")
+
+Rel_D(aiKnowledgeService, database, "Saves Pending AI\nKnowledge and AI\nresponses", "SQL")
+
+Rel_D(notificationService, googleWorkspace, "Sends emails\nthrough Gmail", "SMTP")
+
+Rel_D(notificationService, database, "Saves in-system\nnotifications", "SQL")
+
+Rel_D(fileService, fileStorage, "Reads the uploaded files", "Laravel Filesystem")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+Rel_D(tatService, database, "Saves TAT dates; reads\nworking days and\nnon-working days", "SQL")
+
+@enduml
