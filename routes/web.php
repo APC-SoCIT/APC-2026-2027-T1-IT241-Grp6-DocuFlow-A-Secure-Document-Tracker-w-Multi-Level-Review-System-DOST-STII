@@ -101,6 +101,22 @@ Route::middleware('auth')->group(function () {
             ->name('working-days.update');
         Route::get('/ai-settings', [AiSettingsController::class, 'index'])
             ->name('ai-settings.index');
+        Route::post('/ai-settings/types', [AiSettingsController::class, 'saveTypes'])
+            ->name('ai-settings.types');
+        Route::post('/ai-settings/turn-on', [AiSettingsController::class, 'turnOn'])
+            ->name('ai-settings.turn-on');
+        Route::post('/ai-settings/turn-off', [AiSettingsController::class, 'turnOff'])
+            ->name('ai-settings.turn-off');
+        Route::post('/ai-knowledge/{knowledge}/approve', [AiSettingsController::class, 'approve'])
+            ->name('ai-knowledge.approve');
+        Route::post('/ai-knowledge/{knowledge}/reject', [AiSettingsController::class, 'reject'])
+            ->name('ai-knowledge.reject');
+        Route::put('/ai-knowledge/{knowledge}', [AiSettingsController::class, 'update'])
+            ->name('ai-knowledge.update');
+        Route::post('/ai-knowledge/{knowledge}/disable', [AiSettingsController::class, 'disable'])
+            ->name('ai-knowledge.disable');
+        Route::post('/ai-knowledge/{knowledge}/enable', [AiSettingsController::class, 'enable'])
+            ->name('ai-knowledge.enable');
     });
 });
 

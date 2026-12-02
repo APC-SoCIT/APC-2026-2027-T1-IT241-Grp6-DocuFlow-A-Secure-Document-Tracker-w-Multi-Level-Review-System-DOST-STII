@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AiKnowledge;
+use App\Models\Document;
 use App\Models\Holiday;
 use App\Models\Role;
 use App\Models\User;
@@ -67,7 +68,24 @@ class AdminAccessTest extends TestCase
      */
     private function knowledgeId(): int
     {
-        return AiKnowledge::value('id') ?? 1;
+        if ($id = AiKnowledge::value('id')) {
+            return $id;
+        }
+
+        // A reviewer marks their remarks on a Memo review.
+        $source = $this->user('source@docuflow.test');
+        $l1 = $this->user('l1@docuflow.test');
+        $this->actingAs($source)->post(route('documents.store'), [
+            'document_type' => 'Memo',
+            'source_type' => 'link',
+            'links' => ['https://docs.google.com/document/d/knowledge/edit'],
+            'first_reviewer_id' => $l1->id,
+        ]);
+        $this->actingAs($l1)->post(route('reviews.store', Document::sole()), [
+            'action' => 'return', 'remarks' => 'Cite the source.', 'mark_for_ai' => true,
+        ]);
+
+        return AiKnowledge::sole()->id;
     }
 
     public function test_a_disabled_account_is_signed_out_on_its_next_action(): void

@@ -11,6 +11,7 @@ import {
 } from '@/Components/ui/alert-dialog';
 import { Button } from '@/Components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/Components/ui/card';
+import { Checkbox } from '@/Components/ui/checkbox';
 import { Label } from '@/Components/ui/label';
 import { ReviewerOption, dropdownProps, optionClassName } from '@/Components/SelectOptions';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/Components/ui/select';
@@ -99,6 +100,7 @@ export function useReview(documentId, review) {
         action: '',
         remarks: '',
         l2_reviewer_id: '',
+        mark_for_ai: false,
     });
     const { data, post, transform, setError, clearErrors } = form;
     // The action being confirmed stays set while the dialog animates closed.
@@ -234,6 +236,20 @@ export default function ReviewPanel({ controller }) {
                     />
                     <FieldError message={errors.remarks} />
                 </div>
+
+                {/* Not for "Other" documents. */}
+                {review.canMarkForAi && (
+                    <div className="flex items-center gap-2.5">
+                        <Checkbox
+                            id="mark-for-ai"
+                            checked={data.mark_for_ai}
+                            onCheckedChange={(checked) => setData('mark_for_ai', Boolean(checked))}
+                        />
+                        <Label htmlFor="mark-for-ai" className="text-[13px] font-normal">
+                            Mark my remarks for AI knowledge review
+                        </Label>
+                    </div>
+                )}
 
                 {review.unavailable && (
                     <p role="alert" className="rounded-lg bg-status-returned-bg px-3.5 py-3 text-[13px] text-status-returned">
