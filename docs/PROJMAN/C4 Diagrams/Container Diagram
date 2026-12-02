@@ -1,0 +1,83 @@
+@startuml Container_Diagram
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+
+LAYOUT_TOP_DOWN()
+
+title Container Diagram - DocuFlow: A Secure Document Tracker with Multi-Level Review System for DOST-STII
+
+
+Enterprise_Boundary(dost, "DOST-STII") {
+
+    Person(docSource, "Document Source", "DOST-STII staff member who submits documents, tracks their status, resubmits returned documents, and can cancel a submission before its review starts.")
+
+    Person(l1Reviewer, "Immediate Supervisor (L1)", "Reviews documents at Level 1 (returns them or forwards them to a Section Head (L2)). Can also submit documents, which start at Level 2.")
+
+    Person(l2Reviewer, "Section Head (L2)", "Reviews documents at Level 2 (returns or endorses them). Can also submit documents, which go straight to Level 3.")
+
+    Person(l3Reviewer, "Division Chief (L3)", "Gives the final review (returns or approves documents) and monitors the system-wide summary and reports.")
+
+    Person(superAdmin, "Super Admin", "Primary or Backup Super Admin (one active at a time). Checks the audit trail and all documents, and manages user accounts, roles, and OICs, the holiday calendar and working days, and AI knowledge and settings.")
+
+    System_Boundary(docuflowBoundary, "DocuFlow") {
+
+        Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+        Container(backend, "Backend Application", "Laravel / PHP (Apache application server)", "Handles Sign in with Google and role-based access, submissions, resubmissions, cancellations, and changes marked completed, reference numbers, duplicate checks by hashing, review routing (L1, L2, L3) that skips the levels that do not apply, OIC and replacement reviewer moves, TAT in working days, file downloads, dashboard, Document Status, and Turnaround Time reports, AI knowledge review, audit exports, notifications, and audit logging. Runs AI requests and emails as background jobs, and runs a daily scheduled check that sends overdue reminders every working day.")
+
+        ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+        ContainerDb(fileStorage, "Uploaded File Storage", "Private Laravel file storage (application server disk)", "Keeps uploaded PDF, DOCX, and XLSX files (up to 10MB each and 100MB per submission) exactly as submitted. Files are opened or downloaded only through the backend after an access check.")
+    }
+
+    System_Ext(aiAssistant, "AI Assistant", "Self-hosted AI model (Ollama) on DOST-STII hardware that gives preliminary feedback and suggestions for each review level.")
+
+    System_Ext(googleWorkspace, "Google Workspace", "Handles Sign in with Google (including staff who use a personal Gmail account), lets DocuFlow's own account read only the files shared with it, shows previews of Google Workspace files, and delivers email notifications through Gmail.")
+}
+
+
+' People in one row
+Lay_R(docSource, l1Reviewer)
+Lay_R(l1Reviewer, l2Reviewer)
+Lay_R(l2Reviewer, l3Reviewer)
+Lay_R(l3Reviewer, superAdmin)
+
+' Web Application above the Backend
+Lay_D(l2Reviewer, frontend)
+Lay_D(frontend, backend)
+
+' Data stores on both sides of the Backend (same row)
+Lay_L(backend, fileStorage)
+Lay_R(backend, database)
+
+' AI Assistant and Google Workspace side by side (both inside DOST-STII), under the Backend and the Database
+Lay_D(backend, aiAssistant)
+Lay_D(database, googleWorkspace)
+Lay_R(aiAssistant, googleWorkspace)
+
+
+Rel(docSource, frontend, "Manage Account Access\nManage Documents\n(Submit/Resubmit Document)\n[Views in-system notifications]", "HTTPS")
+
+Rel(l1Reviewer, frontend, "Manage Account Access\nManage Documents\n(Submit/Resubmit Document,\nReview Document)\n[Views in-system notifications]", "HTTPS")
+
+Rel(l2Reviewer, frontend, "Manage Account Access\nManage Documents\n(Submit/Resubmit Document,\nReview Document)\n[Views in-system notifications]", "HTTPS")
+
+Rel(l3Reviewer, frontend, "Manage Account Access\nManage Documents\n(Review Document)\n[Views in-system notifications]", "HTTPS")
+
+Rel(superAdmin, frontend, "Manage Account\nAccess\nManage Documents\n(All Documents)\nManage System\nAdministration\n(audit trail, accounts,\nroles and OICs,\nholiday calendar\nand working days,\nAI knowledge\nand settings)", "HTTPS")
+
+
+Rel_D(frontend, backend, "Sends requests and\nreceives system data", "HTTPS / JSON")
+
+Rel_L(backend, fileStorage, "Saves and retrieves\nuploaded files", "Laravel Filesystem")
+
+Rel_R(backend, database, "Reads and writes\nsystem records", "SQL")
+
+
+Rel(frontend, googleWorkspace, "Redirects to Sign in with Google;\nshows previews of Google Workspace\nfiles and opens them in a new tab", "HTTPS")
+
+Rel_D(backend, googleWorkspace, "Sign in with Google, reading only\nthe files shared with DocuFlow's\naccount, and email through Gmail", "OAuth 2.0 / Google Drive API, SMTP")
+
+Rel_D(backend, aiAssistant, "Sends document text and AI knowledge,\nreceives feedback per review level", "HTTP / Ollama API (local network)")
+
+@enduml
