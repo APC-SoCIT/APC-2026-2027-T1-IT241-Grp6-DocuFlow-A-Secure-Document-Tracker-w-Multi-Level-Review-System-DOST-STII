@@ -710,7 +710,13 @@ class WorkflowService
             ->whereKeyNot($reviewer->id)
             ->orderBy('full_name')
             ->get(['id', 'full_name', 'email'])
-            ->filter(fn (User $u) => $this->assignments->canReview($u, $document))
+            // Judged by who would get it: the Section Head's OIC while one is
+            // open (if the OIC may review it), otherwise the Section Head.
+            ->filter(function (User $u) use ($document) {
+                $oic = $u->currentOic();
+
+                return ($oic && $this->assignments->canReview($oic, $document)) || $this->assignments->canReview($u, $document);
+            })
             ->values();
     }
 

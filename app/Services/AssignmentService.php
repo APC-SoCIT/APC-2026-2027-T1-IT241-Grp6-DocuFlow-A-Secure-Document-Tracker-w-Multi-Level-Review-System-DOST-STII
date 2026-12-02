@@ -45,6 +45,13 @@ class AssignmentService
         ?User $covered = null,
         ?string $message = null,
     ): ReviewAssignment {
+        // While the reviewer has an OIC, it goes to the OIC instead, unless
+        // the OIC may not review it (then it stays with the reviewer).
+        if ($covered === null && ($oic = $reviewer->currentOic()) && $this->canReview($oic, $version->document)) {
+            $covered = $reviewer;
+            $reviewer = $oic;
+        }
+
         $assignment = $version->reviewAssignments()->create([
             'reviewer_id' => $reviewer->id,
             'covered_reviewer_id' => $covered?->id,

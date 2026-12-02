@@ -85,6 +85,10 @@ Route::middleware('auth')->group(function () {
             ->name('users.reactivate');
         Route::post('/users/{user}/role', [UserAccountController::class, 'changeRole'])
             ->name('users.role');
+        Route::post('/users/{user}/oic', [UserAccountController::class, 'assignOic'])
+            ->name('users.oic');
+        Route::post('/users/{user}/oic/end', [UserAccountController::class, 'endOic'])
+            ->name('users.oic.end');
         Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])
             ->name('holiday-calendar.index');
         Route::post('/holiday-calendar', [HolidayCalendarController::class, 'store'])

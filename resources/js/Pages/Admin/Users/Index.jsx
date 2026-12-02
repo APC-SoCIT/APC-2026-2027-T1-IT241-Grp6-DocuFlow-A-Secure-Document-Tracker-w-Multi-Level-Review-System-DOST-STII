@@ -19,6 +19,7 @@ import { Head, router } from '@inertiajs/react';
 import { EllipsisIcon, UserPlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { AddAccountDialog, EditAccountDialog } from './AccountDialogs';
+import { AssignOicDialog, EndOicDialog } from './OicDialogs';
 import RoleDialog from './RoleDialog';
 import { DisableDialog, ReactivateDialog } from './StatusDialogs';
 
@@ -121,6 +122,13 @@ function RowActions({ user, open }) {
                 ) : (
                     <DropdownMenuItem onSelect={() => open('reactivate', user)}>Reactivate</DropdownMenuItem>
                 )}
+                {user.status === 'Active' && user.review_level && !user.oic_for && (
+                    user.oic ? (
+                        <DropdownMenuItem onSelect={() => open('end-oic', user)}>End OIC Period</DropdownMenuItem>
+                    ) : (
+                        <DropdownMenuItem onSelect={() => open('oic', user)}>Assign OIC</DropdownMenuItem>
+                    )
+                )}
             </DropdownMenuContent>
         </DropdownMenu>
     );
@@ -210,6 +218,8 @@ export default function Index({ summary, users, filters, roleOptions, addableRol
             {action?.type === 'role' && (
                 <RoleDialog key={action.user.id} user={action.user} roles={addableRoles} divisionChief={divisionChief} open onOpenChange={close} />
             )}
+            {action?.type === 'oic' && <AssignOicDialog key={action.user.id} user={action.user} open onOpenChange={close} />}
+            {action?.type === 'end-oic' && <EndOicDialog key={action.user.id} user={action.user} open onOpenChange={close} />}
             {action?.type === 'disable' && <DisableDialog key={action.user.id} user={action.user} open onOpenChange={close} />}
             {action?.type === 'reactivate' && (
                 <ReactivateDialog key={action.user.id} user={action.user} divisionChief={divisionChief} open onOpenChange={close} />

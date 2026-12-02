@@ -561,9 +561,9 @@ class DocumentController extends Controller
             // Named in the Return confirmation.
             'submitterName' => $document->submitter->full_name,
             // Active Section Heads who may review it (Self-Review Restriction, one level each).
-            'l2Reviewers' => $forwardOptions->map(fn (User $u) => $this->person($u))->values(),
+            'l2Reviewers' => $forwardOptions->map(fn (User $u) => $this->person($u, $u->full_name))->values(),
             // Endorse goes to the active Division Chief; shown so the L2 knows who.
-            'l3Reviewer' => $l3 ? $this->person($l3) : null,
+            'l3Reviewer' => $l3 ? $this->person($l3, 'the Division Chief (L3)') : null,
             // Why Forward or Endorse can't be used now (Return still can).
             'unavailable' => match (true) {
                 $level === 1 && $forwardOptions->isEmpty() => WorkflowService::NO_AVAILABLE_L2,
@@ -576,10 +576,18 @@ class DocumentController extends Controller
     }
 
     /**
+     * A reviewer to pick or be shown. While they have an OIC, the OIC is
+     * shown: "{OIC} (OIC for {absent})". The id stays the reviewer's; the
+     * document goes to the OIC when it is assigned.
+     *
      * @return array{id: int, name: string, email: string}
      */
-    private function person(User $user): array
+    private function person(User $user, string $coveredLabel): array
     {
-        return ['id' => $user->id, 'name' => $user->full_name, 'email' => $user->email];
+        $oic = $user->currentOic();
+
+        return $oic
+            ? ['id' => $user->id, 'name' => "{$oic->full_name} (OIC for {$coveredLabel})", 'email' => $oic->email]
+            : ['id' => $user->id, 'name' => $user->full_name, 'email' => $user->email];
     }
 }

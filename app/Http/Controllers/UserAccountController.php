@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\OicPeriod;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AccountStatusService;
 use App\Services\DivisionChiefService;
+use App\Services\OicService;
 use App\Services\ReviewerTransferService;
 use App\Services\RoleChangeService;
 use App\Services\UserAccountService;
@@ -29,6 +31,7 @@ class UserAccountController extends Controller
         private AccountStatusService $status,
         private ReviewerTransferService $transfers,
         private RoleChangeService $roles,
+        private OicService $oics,
     ) {}
 
     /**
@@ -182,6 +185,33 @@ class UserAccountController extends Controller
     }
 
     /**
+     * Assign OIC: the OIC takes the waiting documents they may review, and
+     * any new ones, until the OIC period ends.
+     */
+    public function assignOic(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'oic_id' => ['nullable', 'integer'],
+            'reason' => ['required', 'string', 'max:500'],
+        ], ['reason.required' => 'Give the reason for the OIC period.']);
+
+        $result = $this->oics->assign($request->user(), $user, $validated['oic_id'] ?? null, $validated['reason']);
+        $oic = $result['period']->oic;
+
+        return redirect()->route('users.index')->with('success', "{$oic->full_name} is now the OIC for {$user->full_name}.".$this->movedText(['moved' => $result['moved'], 'returned' => 0]));
+    }
+
+    /**
+     * End OIC Period: the documents still with the OIC go back.
+     */
+    public function endOic(Request $request, User $user): RedirectResponse
+    {
+        $result = $this->oics->end($request->user(), $user);
+
+        return redirect()->route('users.index')->with('success', "The OIC period for {$user->full_name} ended.".$this->movedText($result));
+    }
+
+    /**
      * " 3 documents moved, 1 returned to its submitter." (or nothing).
      *
      * @param  array{moved: int, returned: int}  $result
@@ -221,6 +251,7 @@ class UserAccountController extends Controller
             'disable_blocked' => $user->isActive() ? $this->status->disableBlockedReason($user) : null,
             'role_blocked' => $this->roles->blockedReason($user),
             'division_chief_blocked' => $user->isSuperAdmin() ? null : $this->roles->divisionChiefBlockedReason($user),
+            ...$this->oicOptions($user, $absence),
         ];
     }
 
@@ -241,6 +272,32 @@ class UserAccountController extends Controller
             'level_role' => $user->roleLabel(),
             'replacements' => $waiting->isEmpty() ? [] : $this->transfers->replacementOptions($user, $waiting)
                 ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->full_name])->values()->all(),
+        ];
+    }
+
+    /**
+     * What the Assign OIC and End OIC Period dialogs need.
+     *
+     * @return array<string, mixed>
+     */
+    private function oicOptions(User $user, ?OicPeriod $absence): array
+    {
+        if ($user->isSuperAdmin() || ! $user->isActive() || ! $user->isReviewer()) {
+            return ['oic_blocked' => null, 'oic_options' => [], 'oic_waiting' => 0, 'oic_held' => 0];
+        }
+        if ($absence) {
+            return ['oic_blocked' => null, 'oic_options' => [], 'oic_waiting' => 0, 'oic_held' => $this->oics->heldByOic($absence)->count()];
+        }
+
+        $waiting = $this->oics->waitingFor($user);
+
+        return [
+            'oic_blocked' => $this->oics->assignBlockedReason($user),
+            'oic_options' => $this->oics->oicOptions($user, $waiting)
+                ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->full_name, 'stay' => $this->oics->staying($u, $waiting)])
+                ->values()->all(),
+            'oic_waiting' => $waiting->count(),
+            'oic_held' => 0,
         ];
     }
 
