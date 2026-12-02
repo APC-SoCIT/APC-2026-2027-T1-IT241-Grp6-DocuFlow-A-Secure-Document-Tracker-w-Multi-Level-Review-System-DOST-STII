@@ -1,0 +1,91 @@
+@startuml Component_Diagram_Dashboard_Search_View_Documents
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - Dashboard, Search & View Documents
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(dashboardController, "Dashboard Controller", "Laravel Controller", "Handles View Dashboard Summary and Generate Dashboard Report. Returns My Documents and the Review Queue (with OIC documents labeled) for the document roles, and the filterable All Documents summary for the Division Chief (L3) and the Super Admin, with the counts, document lists, reviewer workload, and Average TAT.")
+
+    Component(searchController, "Search Controller", "Laravel Controller", "Handles Search Documents. Returns the most recent documents, then searches by reference number, document type, description, or the submitter's name, filtered by status and Date Submitted. Searches only the documents the role is allowed to see (all documents for the Super Admin).")
+
+    Component(documentController, "Document Controller", "Laravel Controller", "Handles View Document. Returns the details, review remarks history with the system-generated records, and revision history as read-only, opens a previous revision, previews PDF files, and downloads uploaded files. Records every document the Super Admin opens.")
+
+    Component(notificationController, "Notification Controller", "Laravel Controller", "Lists the in-system notifications of the logged-in account and marks them as read.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(reportGenerator, "Report Generator", "Laravel Service", "Creates PDF, Excel, and CSV files of the records being viewed: the Dashboard Summary, Document Status Report, and Turnaround Time Report, and the audit trail exports.")
+
+    Component(tatService, "TAT Service", "Laravel Service", "Starts and stops each reviewer's TAT and counts it in working days from the next working day, following the working-days setting (Monday to Thursday by default). Does not count holidays, special non-working days, work suspensions, or the time waiting for the submitter to revise.")
+
+    Component(fileService, "Document File Service", "Laravel Service", "Saves uploaded files to private storage, and opens or downloads them only after an access check.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+}
+
+ContainerDb(fileStorage, "Uploaded File Storage", "Private Laravel file storage (application server disk)", "Keeps uploaded PDF, DOCX, and XLSX files (up to 10MB each and 100MB per submission) exactly as submitted. Files are opened or downloaded only through the backend after an access check.")
+
+System_Ext(googleWorkspace, "Google Workspace", "Handles Sign in with Google (including staff who use a personal Gmail account), lets DocuFlow's own account read only the files shared with it, shows previews of Google Workspace files, and delivers email notifications through Gmail.")
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+Lay_R(documentController, dashboardController)
+Lay_R(dashboardController, notificationController)
+Lay_R(notificationController, searchController)
+
+Lay_R(fileService, auditService)
+Lay_R(auditService, tatService)
+Lay_R(tatService, reportGenerator)
+
+Lay_R(googleWorkspace, fileStorage)
+Lay_R(fileStorage, database)
+
+Rel_D(frontend, accessMiddleware, "Sends dashboard, report,\nsearch, document, and\nnotification requests", "HTTPS / JSON")
+
+Rel_D(frontend, googleWorkspace, "Shows previews of\nGoogle Workspace files\nand opens them in a\nnew tab", "HTTPS")
+
+Rel_D(accessMiddleware, dashboardController, "Passes allowed requests\n(document roles and\nSuper Admin)")
+
+Rel_D(accessMiddleware, searchController, "Passes allowed requests\n(document roles and\nSuper Admin)")
+
+Rel_D(accessMiddleware, documentController, "Passes allowed requests\n(document roles and\nSuper Admin)")
+
+Rel_D(accessMiddleware, notificationController, "Passes the account's\nown notification requests")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+Rel_D(dashboardController, reportGenerator, "Requests the PDF or\nExcel report")
+
+Rel_D(dashboardController, tatService, "Gets current and\nAverage TAT")
+
+Rel_D(dashboardController, auditService, "Records report\ndownloads")
+
+Rel_D(dashboardController, database, "Reads the counts\nand document lists\nfor the role", "SQL")
+
+Rel_D(searchController, database, "Searches the documents\nthe role can see", "SQL")
+
+Rel_D(documentController, fileService, "Opens or downloads the\nuploaded files")
+
+Rel_D(documentController, auditService, "Records file downloads\nand documents the\nSuper Admin opens")
+
+Rel_D(documentController, database, "Reads the details,\nhistory, and revisions", "SQL")
+
+Rel_D(notificationController, database, "Reads notifications and\nmarks them as read", "SQL")
+
+Rel_D(tatService, database, "Reads review dates,\nworking days, and\nnon-working days", "SQL")
+
+Rel_D(fileService, fileStorage, "Reads the uploaded files", "Laravel Filesystem")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+@enduml
