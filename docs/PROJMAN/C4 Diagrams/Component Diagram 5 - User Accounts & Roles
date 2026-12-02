@@ -1,0 +1,65 @@
+@startuml Component_Diagram_User_Accounts_Roles
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - User Accounts & Roles
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(userAccountController, "User Account Controller", "Laravel Controller", "Handles Add/Edit User Account, Assign User Role (including Assign OIC and End OIC Period), and Disable/Reactivate User Account. Lists and filters the accounts, validates the details and reasons, and lists the replacement reviewers at the same level and the possible OICs (L1 or L2 only), without the account holder and the submitters of the waiting documents. Keeps only one active Division Chief (L3). Blocks changes to the Primary and Backup Super Admin accounts, disabling or changing the role of the current Division Chief (L3) or of an account in an OIC period, reused email addresses, and making an account L3 while its own documents are still in review.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(notificationService, "Notification Service", "Laravel Service / Queued Job", "Saves the in-system notification. Sends an email in the background through the DocuFlow Gmail account only for new review assignments, returns, overdue reminders, and account changes, recording any delivery failure. Sends only the email to an account that was disabled.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+    Component(workflowService, "Workflow & Routing Service", "Laravel Service", "Generates reference numbers, saves documents and revisions, and routes them L1, L2, L3, starting at the first level that applies to the submitter. Sends documents to a reviewer's OIC unless the OIC is the submitter or already reviewed them. Also cancels submissions, and moves waiting documents to a replacement reviewer, an OIC, or the new Division Chief (L3), returning them only if no one can take them.")
+
+    Component(tatService, "TAT Service", "Laravel Service", "Starts and stops each reviewer's TAT and counts it in working days from the next working day, following the working-days setting (Monday to Thursday by default). Does not count holidays, special non-working days, work suspensions, or the time waiting for the submitter to revise.")
+
+}
+
+System_Ext(googleWorkspace, "Google Workspace", "Handles Sign in with Google (including staff who use a personal Gmail account), lets DocuFlow's own account read only the files shared with it, shows previews of Google Workspace files, and delivers email notifications through Gmail.")
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+Lay_R(notificationService, auditService)
+Lay_R(auditService, workflowService)
+
+Lay_R(googleWorkspace, database)
+
+Rel_D(frontend, accessMiddleware, "Sends user account and\nOIC requests", "HTTPS / JSON")
+
+Rel_D(accessMiddleware, userAccountController, "Passes allowed requests\n(Super Admin only)")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+Rel_D(userAccountController, database, "Reads and saves\naccounts, roles, status,\nand OIC periods", "SQL")
+
+Rel_D(userAccountController, workflowService, "Moves waiting\ndocuments to a\nreplacement\nreviewer, OIC, or\nnew Division Chief\n(L3), or returns them")
+
+Rel_D(userAccountController, notificationService, "Notifies the account\nholder, replacement\nreviewer or OIC,\nprevious Division Chief\n(L3), and submitters")
+
+Rel_D(userAccountController, auditService, "Records account\nchanges, OIC periods,\nand moved or returned\ndocuments")
+
+Rel_D(workflowService, tatService, "Stops and starts TAT")
+
+Rel_D(workflowService, database, "Writes assignments,\nstatus, and\nsystem-generated\nrecords", "SQL")
+
+Rel_D(tatService, database, "Saves TAT dates; reads\nworking days and\nnon-working days", "SQL")
+
+Rel_D(notificationService, googleWorkspace, "Sends emails\nthrough Gmail", "SMTP")
+
+Rel_D(notificationService, database, "Saves in-system\nnotifications", "SQL")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+@enduml
