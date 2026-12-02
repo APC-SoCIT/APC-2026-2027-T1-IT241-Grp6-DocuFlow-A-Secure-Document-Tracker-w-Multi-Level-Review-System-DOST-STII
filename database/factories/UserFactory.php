@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -18,20 +19,30 @@ class UserFactory extends Factory
     protected static ?string $password;
 
     /**
-     * Define the model's default state.
+     * Define the model's default state: an active Document Source.
      *
      * @return array<string, mixed>
      */
     public function definition(): array
     {
         return [
-            'name' => fake()->name(),
+            'role_id' => fn () => Role::firstOrCreate(['name' => Role::DOCUMENT_SOURCE])->id,
+            'full_name' => fake()->name(),
             'email' => fake()->unique()->safeEmail(),
-            'email_verified_at' => now(),
+            'status' => User::STATUS_ACTIVE,
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
-            'is_active' => true,
         ];
+    }
+
+    /**
+     * An account with this role, by its name (e.g. Role::SECTION_HEAD).
+     */
+    public function withRole(string $name): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role_id' => Role::firstOrCreate(['name' => $name])->id,
+        ]);
     }
 
     /**
@@ -40,17 +51,7 @@ class UserFactory extends Factory
     public function disabled(): static
     {
         return $this->state(fn (array $attributes) => [
-            'is_active' => false,
-        ]);
-    }
-
-    /**
-     * Indicate that the model's email address should be unverified.
-     */
-    public function unverified(): static
-    {
-        return $this->state(fn (array $attributes) => [
-            'email_verified_at' => null,
+            'status' => User::STATUS_DISABLED,
         ]);
     }
 }

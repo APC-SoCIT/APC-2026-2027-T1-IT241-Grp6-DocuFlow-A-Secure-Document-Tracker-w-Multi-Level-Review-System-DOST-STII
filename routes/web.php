@@ -17,9 +17,9 @@ Route::inertia('/privacy', 'Privacy')->name('privacy');
 // Login lands here; send each role to its home screen.
 Route::get('/dashboard', function (Request $request) {
     return redirect()->route($request->user()->homeRoute());
-})->middleware(['auth', 'verified'])->name('dashboard');
+})->middleware('auth')->name('dashboard');
 
-Route::middleware(['auth', 'verified'])->group(function () {
+Route::middleware('auth')->group(function () {
     Route::get('/documents', [DocumentController::class, 'index'])
         ->name('documents.index');
     Route::get('/documents/search', [DocumentController::class, 'search'])

@@ -21,8 +21,6 @@ export default function Login({ status }) {
     const { data, setData, post, processing, errors, reset } = useForm({
         email: '',
         password: '',
-        // No "Remember me" box: always false, as when it was left unticked.
-        remember: false,
     });
     const [showPassword, setShowPassword] = useState(false);
 

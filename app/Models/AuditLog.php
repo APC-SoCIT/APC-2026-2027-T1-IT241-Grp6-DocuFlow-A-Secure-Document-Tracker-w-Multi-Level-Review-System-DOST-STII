@@ -11,7 +11,16 @@ use LogicException;
  * One row of the audit trail. It also serves as a document's activity log
  * (the rows with that document_id). Rows are never updated or deleted.
  */
-#[Fillable(['user_id', 'document_id', 'action', 'details'])]
+#[Fillable([
+    'actor_id',
+    'target_user_id',
+    'document_id',
+    'actor_role_id',
+    'action',
+    'old_values',
+    'new_values',
+    'details',
+])]
 class AuditLog extends Model
 {
     public const LOGIN = 'login';
@@ -42,7 +51,8 @@ class AuditLog extends Model
     protected function casts(): array
     {
         return [
-            'details' => 'array',
+            'old_values' => 'array',
+            'new_values' => 'array',
         ];
     }
 
@@ -52,9 +62,25 @@ class AuditLog extends Model
         static::deleting(fn () => throw new LogicException('Audit log rows cannot be deleted.'));
     }
 
-    public function user(): BelongsTo
+    public function actor(): BelongsTo
     {
-        return $this->belongsTo(User::class);
+        return $this->belongsTo(User::class, 'actor_id');
+    }
+
+    /**
+     * The account the action was about (e.g. an account that was disabled).
+     */
+    public function targetUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'target_user_id');
+    }
+
+    /**
+     * The actor's role when the action happened.
+     */
+    public function actorRole(): BelongsTo
+    {
+        return $this->belongsTo(Role::class, 'actor_role_id');
     }
 
     public function document(): BelongsTo

@@ -8,25 +8,32 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
-#[Fillable(['name', 'email', 'password', 'role'])]
+#[Fillable([
+    'role_id',
+    'email',
+    'full_name',
+    'profile_photo_url',
+    'status',
+    'super_admin_type',
+    'last_login_at',
+    'password',
+])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    public const ROLE_DOCUMENT_SOURCE = 'document_source';
-    public const ROLE_L1 = 'l1';
-    public const ROLE_L2 = 'l2';
-    public const ROLE_L3 = 'l3';
-    public const ROLE_SUPER_ADMIN = 'super_admin';
+    public const STATUS_ACTIVE = 'Active';
+    public const STATUS_DISABLED = 'Disabled';
 
-    public const SUPER_ADMIN_PRIMARY = 'primary';
-    public const SUPER_ADMIN_BACKUP = 'backup';
+    public const SUPER_ADMIN_PRIMARY = 'Primary';
+    public const SUPER_ADMIN_BACKUP = 'Backup';
 
     /**
      * Get the attributes that should be cast.
@@ -36,23 +43,60 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
             'password' => 'hashed',
-            'is_active' => 'boolean',
+            'last_login_at' => 'datetime',
         ];
     }
 
     /**
-     * Accounts that are not disabled. Every reviewer list uses this.
+     * Accounts that are not disabled. Every list of people who can be
+     * picked uses this.
      */
     public function scopeActive(Builder $query): void
     {
-        $query->where('is_active', true);
+        $query->where('status', self::STATUS_ACTIVE);
+    }
+
+    /**
+     * Accounts with this role, by its name (e.g. Role::SECTION_HEAD).
+     */
+    public function scopeWithRole(Builder $query, string $name): void
+    {
+        $query->whereHas('role', fn (Builder $q) => $q->where('name', $name));
+    }
+
+    /**
+     * The Division Chief (L3). A replaced Division Chief keeps the role
+     * while disabled, so this is the active one.
+     */
+    public static function activeDivisionChief(): ?self
+    {
+        return static::active()->withRole(Role::DIVISION_CHIEF)->first();
+    }
+
+    public function roleName(): ?string
+    {
+        return $this->role?->name;
+    }
+
+    public function roleLabel(): ?string
+    {
+        return $this->role?->label();
+    }
+
+    public function hasRole(string $name): bool
+    {
+        return $this->roleName() === $name;
+    }
+
+    public function isActive(): bool
+    {
+        return $this->status === self::STATUS_ACTIVE;
     }
 
     public function isSuperAdmin(): bool
     {
-        return $this->role === self::ROLE_SUPER_ADMIN;
+        return $this->hasRole(Role::SUPER_ADMIN);
     }
 
     /**
@@ -60,16 +104,25 @@ class User extends Authenticatable
      */
     public function isReviewer(): bool
     {
-        return in_array($this->role, [self::ROLE_L1, self::ROLE_L2, self::ROLE_L3], true);
+        return $this->reviewLevel() !== null;
     }
 
     /**
-     * Document Sources, L1 and L2 reviewers can submit documents; the L3 and
-     * the Super Admin can't.
+     * The level this account reviews at: 1, 2 or 3, or null for a
+     * Document Source or Super Admin.
+     */
+    public function reviewLevel(): ?int
+    {
+        return Role::REVIEW_LEVELS[$this->roleName()] ?? null;
+    }
+
+    /**
+     * Document Sources, Immediate Supervisors and Section Heads can submit
+     * documents; the Division Chief and the Super Admin can't.
      */
     public function canSubmitDocuments(): bool
     {
-        return in_array($this->role, [self::ROLE_DOCUMENT_SOURCE, self::ROLE_L1, self::ROLE_L2], true);
+        return in_array($this->roleName(), [Role::DOCUMENT_SOURCE, Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD], true);
     }
 
     /**
@@ -80,11 +133,11 @@ class User extends Authenticatable
      */
     public function navigation(): array
     {
-        return match ($this->role) {
-            self::ROLE_DOCUMENT_SOURCE => ['documents.index', 'documents.create'],
-            self::ROLE_L1, self::ROLE_L2 => ['reviews.index', 'documents.index', 'documents.create'],
-            self::ROLE_L3 => ['reviews.index', 'documents.index', 'documents.all'],
-            self::ROLE_SUPER_ADMIN => ['documents.all'],
+        return match ($this->roleName()) {
+            Role::DOCUMENT_SOURCE => ['documents.index', 'documents.create'],
+            Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD => ['reviews.index', 'documents.index', 'documents.create'],
+            Role::DIVISION_CHIEF => ['reviews.index', 'documents.index', 'documents.all'],
+            Role::SUPER_ADMIN => ['documents.all'],
             default => [],
         };
     }
@@ -102,27 +155,59 @@ class User extends Authenticatable
         };
     }
 
+    public function role(): BelongsTo
+    {
+        return $this->belongsTo(Role::class);
+    }
+
     public function submittedDocuments(): HasMany
     {
-        return $this->hasMany(Document::class, 'submitted_by');
-    }
-
-    public function assignedDocuments(): HasMany
-    {
-        return $this->hasMany(Document::class, 'assigned_reviewer_id');
-    }
-
-    public function reviews(): HasMany
-    {
-        return $this->hasMany(Review::class, 'reviewer_id');
+        return $this->hasMany(Document::class, 'submitter_id');
     }
 
     /**
-     * The app's own in-system notifications. Overrides the Notifiable
-     * trait's relation, which points at Laravel's notification table format.
+     * Documents that went to this account first, at their first review level.
+     */
+    public function firstReviewerOf(): HasMany
+    {
+        return $this->hasMany(Document::class, 'first_reviewer_id');
+    }
+
+    public function reviewAssignments(): HasMany
+    {
+        return $this->hasMany(ReviewAssignment::class, 'reviewer_id');
+    }
+
+    /**
+     * Assignments an OIC held while covering for this account.
+     */
+    public function coveredAssignments(): HasMany
+    {
+        return $this->hasMany(ReviewAssignment::class, 'covered_reviewer_id');
+    }
+
+    /**
+     * OIC periods while this account was the absent reviewer.
+     */
+    public function absences(): HasMany
+    {
+        return $this->hasMany(OicPeriod::class, 'absent_reviewer_id');
+    }
+
+    /**
+     * OIC periods where this account is the OIC.
+     */
+    public function oicPeriods(): HasMany
+    {
+        return $this->hasMany(OicPeriod::class, 'oic_id');
+    }
+
+    /**
+     * The app's own notifications. Overrides the Notifiable trait's
+     * relation, which points at Laravel's notification table format.
      */
     public function notifications(): HasMany
     {
-        return $this->hasMany(Notification::class);
+        return $this->hasMany(Notification::class, 'receiver_id');
     }
 }

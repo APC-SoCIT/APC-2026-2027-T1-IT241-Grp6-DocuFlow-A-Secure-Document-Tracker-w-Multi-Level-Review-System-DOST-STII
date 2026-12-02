@@ -5,22 +5,28 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
+/**
+ * A reviewer's decision on one review assignment. The reviewer, level,
+ * version and TAT are on the assignment.
+ */
 #[Fillable([
-    'document_id',
-    'revision_id',
-    'reviewer_id',
-    'review_level',
-    'remarks',
-    'action',
-    'tat_days',
+    'review_assignment_id',
+    'decision',
+    'official_remarks',
+    'marked_for_ai',
+    'decided_at',
 ])]
 class Review extends Model
 {
-    public const ACTION_RETURN = 'return';
-    public const ACTION_FORWARD = 'forward';
-    public const ACTION_ENDORSE = 'endorse';
-    public const ACTION_APPROVE = 'approve';
+    public const DECISION_FORWARDED = 'Forwarded';
+    public const DECISION_ENDORSED = 'Endorsed';
+    public const DECISION_APPROVED = 'Approved';
+    public const DECISION_RETURNED = 'Returned';
+
+    public $timestamps = false;
 
     /**
      * Get the attributes that should be cast.
@@ -30,29 +36,26 @@ class Review extends Model
     protected function casts(): array
     {
         return [
-            'review_level' => 'integer',
-            'tat_days' => 'integer',
+            'marked_for_ai' => 'boolean',
+            'decided_at' => 'datetime',
         ];
     }
 
-    /**
-     * Set when this review is of the original submission.
-     */
-    public function document(): BelongsTo
+    public function assignment(): BelongsTo
     {
-        return $this->belongsTo(Document::class);
+        return $this->belongsTo(ReviewAssignment::class, 'review_assignment_id');
+    }
+
+    public function aiSuggestions(): HasMany
+    {
+        return $this->hasMany(AiSuggestion::class);
     }
 
     /**
-     * Set when this review is of a revision (then document_id is null).
+     * The AI knowledge entry made from these remarks, when they were marked.
      */
-    public function revision(): BelongsTo
+    public function aiKnowledge(): HasOne
     {
-        return $this->belongsTo(DocumentRevision::class);
-    }
-
-    public function reviewer(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'reviewer_id');
+        return $this->hasOne(AiKnowledge::class, 'source_review_id');
     }
 }

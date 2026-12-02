@@ -57,7 +57,7 @@ class LoginRequest extends FormRequest
         // reveals whether an account is disabled.
         /** @var User $user */
         $user = Auth::getLastAttempted();
-        if (! $user->is_active) {
+        if (! $user->isActive()) {
             app(AuditService::class)->record(AuditLog::LOGIN_BLOCKED, $user, details: ['reason' => 'account_disabled']);
 
             throw ValidationException::withMessages([
@@ -67,7 +67,8 @@ class LoginRequest extends FormRequest
             ]);
         }
 
-        Auth::login($user, $this->boolean('remember'));
+        // Never "remember me": the session must always time out.
+        Auth::login($user, false);
 
         RateLimiter::clear($this->throttleKey());
     }

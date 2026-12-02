@@ -7,24 +7,31 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One Google Workspace link or one uploaded file of a submission: the
- * original (revision_id null) or a resubmission.
+ * One Google Workspace link or one uploaded file of a document version.
  */
 #[Fillable([
-    'document_id',
-    'revision_id',
+    'document_version_id',
     'kind',
-    'url',
+    'link_url',
     'file_path',
     'file_name',
-    'file_size',
-    'hash',
-    'google_file_id',
+    'mime_type',
+    'size_bytes',
+    'content_hash',
+    'check_result',
+    'duplicate_reference',
 ])]
 class Attachment extends Model
 {
-    public const KIND_LINK = 'link';
-    public const KIND_FILE = 'file';
+    public const KIND_LINK = 'Link';
+    public const KIND_FILE = 'File';
+
+    public const CHECK_CHECKED = 'Checked';
+    public const CHECK_NOT_SHARED = 'Not shared';
+    public const CHECK_UNREADABLE = 'Unreadable';
+    public const CHECK_GOOGLE_UNREACHABLE = 'Google unreachable';
+
+    public $timestamps = false;
 
     /**
      * Get the attributes that should be cast.
@@ -34,7 +41,7 @@ class Attachment extends Model
     protected function casts(): array
     {
         return [
-            'file_size' => 'integer',
+            'size_bytes' => 'integer',
         ];
     }
 
@@ -68,7 +75,7 @@ class Attachment extends Model
      */
     public function googlePreviewUrl(): ?string
     {
-        $url = (string) $this->url;
+        $url = (string) $this->link_url;
 
         // docs.google.com/document/d/ID/edit, drive.google.com/file/d/ID/view, ...
         if (preg_match('#^(https?://(?:docs|drive)\.google\.com/(?:document|spreadsheets|presentation|file)/d/[\w-]+)#', $url, $m)) {
@@ -83,13 +90,8 @@ class Attachment extends Model
         return null;
     }
 
-    public function document(): BelongsTo
+    public function version(): BelongsTo
     {
-        return $this->belongsTo(Document::class);
-    }
-
-    public function revision(): BelongsTo
-    {
-        return $this->belongsTo(DocumentRevision::class, 'revision_id');
+        return $this->belongsTo(DocumentVersion::class, 'document_version_id');
     }
 }
