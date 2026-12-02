@@ -1,0 +1,54 @@
+@startuml Component_Diagram_AI_Knowledge_AI_Settings
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - AI Knowledge & AI Settings
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(aiKnowledgeController, "AI Knowledge Controller", "Laravel Controller", "Handles Review AI Knowledge. Shows the Pending AI Knowledge and the Knowledge Base by document type and review level, without reference numbers or document links. Approves entries (after an optional edit) or rejects them, saves flagged suggestions as Do not suggest entries, and edits, disables, or enables approved entries.")
+
+    Component(aiSettingsController, "AI Settings Controller", "Laravel Controller", "Handles Update AI Configuration. Turns the AI Assistant on or off, saves the document types that get AI feedback (at least one while it is on, never Other), and shows how reviewers responded to the AI suggestions.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+}
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+System_Ext(aiAssistant, "AI Assistant", "Self-hosted AI model (Ollama) on DOST-STII hardware that gives preliminary feedback and suggestions for each review level.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+Lay_R(aiKnowledgeController, aiSettingsController)
+Lay_R(database, aiAssistant)
+Lay_R(database, auditService)
+
+Rel_D(frontend, accessMiddleware, "Sends AI knowledge and\nAI settings requests", "HTTPS / JSON")
+
+Rel_D(accessMiddleware, aiKnowledgeController, "Passes Super Admin\nrequests only")
+
+Rel_D(accessMiddleware, aiSettingsController, "Passes Super Admin\nrequests only")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+Rel_D(aiKnowledgeController, auditService, "Records approvals,\nrejections, edits, and\nstatus changes")
+
+Rel_D(aiKnowledgeController, database, "Reads and\nupdates AI\nknowledge\nentries", "SQL")
+
+Rel_D(aiSettingsController, auditService, "Records setting\nchanges with the old\nand new settings")
+
+Rel_D(aiSettingsController, database, "Reads and saves AI\nsettings; reads\nresponse counts", "SQL")
+
+Rel_D(aiSettingsController, aiAssistant, "Checks the connection\nwhen the AI Assistant is\nturned on", "HTTP / Ollama API")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+@enduml
