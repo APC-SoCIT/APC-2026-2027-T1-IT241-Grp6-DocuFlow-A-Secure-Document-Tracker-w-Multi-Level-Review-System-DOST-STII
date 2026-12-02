@@ -1,0 +1,130 @@
+@startuml Code_Diagram_Submit_Resubmit
+
+title Code Diagram - Submit/Resubmit Document
+
+
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam rectangle {
+    BackgroundColor #F7F9FC
+    BorderColor #5B7DB1
+}
+skinparam database {
+    BackgroundColor #EEF7EE
+    BorderColor #6A9F6A
+}
+skinparam cloud {
+    BackgroundColor #FFF6E5
+    BorderColor #C9A253
+}
+skinparam arrowColor #3F5F8F
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+
+actor "Document Source /\nImmediate Supervisor (L1) /\nSection Head (L2)" as user
+
+
+rectangle "DocuFlow Authentication" as authGroup {
+    rectangle "<b>Login.jsx</b>\nwindow.location.href = '/auth/google'\nSign in with Google button and the privacy notice\n(no email or password fields)" as loginPage
+    rectangle "<b>GoogleAuthController</b>\nredirect() / callback()\nLaravel Socialite sign-in; checks the account is active,\nsyncs the name and photo, starts the session" as authController
+}
+
+
+rectangle "DocuFlow Frontend - Manage Documents (React)" as frontend {
+    rectangle "<b>AppLayout.jsx</b>\nSidebar: Submit Document,\nMy Documents" as layout
+    rectangle "<b>Documents/Create.jsx</b>\naxios.post('/api/documents')\nType, description, links or files, and the\nfirst reviewer for the role; shows the\nDocuFlow account's email for sharing" as createPage
+    rectangle "<b>AttachmentField.jsx</b>\nSeveral Google Workspace links or several\nPDF, DOCX, and XLSX files, not both\n(10MB each, 100MB total)" as attachmentField
+    rectangle "<b>SubmissionWarningDialog.jsx</b>\nNot shared with DocuFlow's account:\nContinue Anyway or Go Back;\nduplicate: Submit Anyway or Go Back" as warningDialog
+    rectangle "<b>Documents/Show.jsx</b>\nReturn details with Resubmit;\nCancel Submission and\nMark Changes Completed" as showPage
+    rectangle "<b>Documents/Resubmit.jsx</b>\naxios.post('/api/documents/{id}/resubmit')\nChange note and the updated links or\nfiles; goes back to the same first reviewer" as resubmitPage
+    rectangle "<b>CancelSubmissionDialog.jsx</b>\naxios.post('/api/documents/{id}/cancel')\nReason required; then opens the filled-in form" as cancelDialog
+    rectangle "<b>MarkChangesCompletedDialog.jsx</b>\naxios.post('/api/documents/{id}/changes-completed')\nOptional note for the current reviewer" as changesDialog
+}
+
+
+rectangle "DocuFlow Backend - Laravel" as backend {
+    rectangle "<b>routes/api.php</b>\nauth:sanctum + check.access\nEvery request goes through CheckAccess" as routes
+    rectangle "<b>CheckAccess</b> (middleware)\nhandle()\nDocument Source, L1, and L2 only; only the\nsubmitter can resubmit, cancel, or mark\nchanges completed" as checkAccess
+    rectangle "<b>SubmissionController</b>\ncreate() / store() / resubmit()\ncancel() / changesCompleted()\nValidates the details, attachments, change note,\nand reason; cancel only before the first\nreviewer opens it" as submissionController
+    rectangle "<b>GoogleWorkspaceClient</b>\ncanRead() / readContent()\nUses DocuFlow's own account; reads only\nthe files shared with it" as googleClient
+    rectangle "<b>DuplicateCheckService</b>\ncheck()\nHashes every readable attachment\n(not cancelled ones); returns a warning\nwithout blocking the submission" as duplicateService
+    rectangle "<b>DocumentFileService</b>\nstore() / readText()\nSaves the uploaded files privately" as fileService
+    rectangle "<b>WorkflowService</b>\nsubmit() / resubmit() / cancel()\nmarkChangesCompleted() / nextReferenceNumber()\nDOCTYPE-YYYY-NNNNN; assigns the first\nreviewer or their OIC; Cancelled by Source" as workflowService
+    rectangle "<b>TatService</b>\nstart() / stop()\nFirst reviewer's TAT, counted from\nthe next working day" as tatService
+    rectangle "<b>GenerateAiFeedback</b> (queued job)\nhandle()\nSkips Other, types not selected, and files\nnot shared with DocuFlow; saves the\nfeedback for each level that applies" as aiJob
+    rectangle "<b>NotificationService</b>\nnotify()\nIn-system and Gmail email to the first\nreviewer; in-system only on Mark Changes\nCompleted; none on cancel" as notificationService
+    rectangle "<b>AuditLogService</b>\nrecord()\nSubmission, resubmission, cancellation\nwith the reason, changes marked completed" as auditService
+    rectangle "<b>Document</b> (model)\nReference number, type, status,\nfirst review level, and current reviewer" as documentModel
+    rectangle "<b>DocumentRevision</b> (model)\nOriginal submission first, then each\nresubmission with its change note" as revisionModel
+    rectangle "<b>OicPeriod</b> (model)\nActive OIC of a reviewer" as oicModel
+}
+
+
+database "MySQL Database\ndocuments, revisions, OIC periods,\nAI feedback, notifications, audit logs,\njob queue" as mysql
+database "Uploaded File Storage\nPDF, DOCX, and XLSX files" as storage
+cloud "Google Workspace\nSign in with Google, Google Drive API\n(files shared with DocuFlow), Gmail" as google
+cloud "AI Assistant\nSelf-hosted Ollama on\nDOST-STII hardware" as ai
+
+
+' Sign in
+user --> loginPage
+loginPage --> authController : GET /auth/google
+authController --> google : OAuth sign-in
+authController --> layout : Session started
+
+' Frontend
+layout --> createPage : Submit Document
+layout --> showPage : Opens my document
+createPage --> attachmentField
+createPage --> warningDialog : Warnings
+showPage --> resubmitPage : Resubmit
+showPage --> cancelDialog : Cancel Submission
+showPage --> changesDialog : Mark Changes Completed
+resubmitPage --> attachmentField
+resubmitPage --> warningDialog
+
+' Frontend to backend (each box shows its own API call)
+createPage --> routes
+resubmitPage --> routes
+warningDialog --> routes : Resends with the confirmation
+cancelDialog --> routes
+changesDialog --> routes
+
+' Keeps the frontend above the backend
+attachmentField -[hidden]down-> routes
+warningDialog -[hidden]down-> routes
+
+' Backend
+routes --> checkAccess
+checkAccess --> submissionController
+submissionController --> googleClient
+submissionController --> duplicateService
+submissionController --> fileService
+submissionController --> workflowService
+submissionController --> aiJob
+submissionController --> notificationService
+submissionController --> auditService
+aiJob --> googleClient
+aiJob --> fileService
+workflowService --> documentModel
+workflowService --> revisionModel
+workflowService --> oicModel
+workflowService --> tatService
+aiJob --> ai
+aiJob --> mysql
+documentModel --> mysql
+revisionModel --> mysql
+oicModel --> mysql
+duplicateService --> mysql
+tatService --> mysql
+notificationService --> mysql
+notificationService --> google
+auditService --> mysql
+fileService --> storage
+googleClient --> google
+
+@enduml
