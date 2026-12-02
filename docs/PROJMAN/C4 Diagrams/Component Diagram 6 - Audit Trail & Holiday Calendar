@@ -1,0 +1,68 @@
+@startuml Component_Diagram_Audit_Trail_Holiday_Calendar
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - Audit Trail & Holiday Calendar
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(auditTrailController, "Audit Trail Controller", "Laravel Controller", "Handles View Audit Trail and Export Audit Trail Records. Lists the audit records starting with the most recent, filters them by date range, account, role, action type, or reference number, and shows a record's full read-only details with the old and new values.")
+
+    Component(holidayController, "Holiday Calendar Controller", "Laravel Controller", "Handles Update Holiday Calendar. Shows the working days and the entries of the selected year, and adds, edits, or removes entries typed as Holiday, Special Non-Working Day, or Work Suspension (one per date). Changes the working days, starting the next day. Saves who added or last changed each one.")
+
+    Component(holidayPreload, "Holiday Preload", "Laravel Scheduled Command", "Runs once a year and adds the fixed-date regular holidays for the coming year.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(reportGenerator, "Report Generator", "Laravel Service", "Creates PDF, Excel, and CSV files of the records being viewed: the Dashboard Summary, Document Status Report, and Turnaround Time Report, and the audit trail exports.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+    Component(tatService, "TAT Service", "Laravel Service", "Starts and stops each reviewer's TAT and counts it in working days from the next working day, following the working-days setting (Monday to Thursday by default). Does not count holidays, special non-working days, work suspensions, or the time waiting for the submitter to revise.")
+
+}
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+' Keep the scheduled Holiday Preload in the controller row
+Lay_D(accessMiddleware, holidayPreload)
+Lay_R(auditTrailController, holidayController)
+Lay_R(holidayController, holidayPreload)
+
+Lay_R(reportGenerator, auditService)
+Lay_R(auditService, tatService)
+
+Rel_D(frontend, accessMiddleware, "Sends audit trail,\nholiday, and\nworking-days requests", "HTTPS / JSON")
+
+Rel_D(accessMiddleware, auditTrailController, "Passes allowed requests\n(Super Admin only)")
+
+Rel_D(accessMiddleware, holidayController, "Passes allowed requests\n(Super Admin only)")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+Rel_D(auditTrailController, reportGenerator, "Requests the CSV or\nPDF export")
+
+Rel_D(auditTrailController, auditService, "Records the export")
+
+Rel_D(auditTrailController, database, "Reads and filters\naudit records", "SQL")
+
+Rel_D(holidayController, auditService, "Records changes with\nthe old and new values")
+
+Rel_D(holidayController, tatService, "Recalculates the TAT\nand overdue status of\ndocuments still in review")
+
+Rel_D(holidayController, database, "Reads and saves entries,\nworking days, and who\nchanged them", "SQL")
+
+Rel_D(holidayPreload, database, "Adds the regular holidays", "SQL")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+Rel_D(tatService, database, "Updates TAT and\noverdue status; reads\nworking days and\nnon-working days", "SQL")
+
+@enduml
