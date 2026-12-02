@@ -1,0 +1,120 @@
+@startuml Code_Diagram_Review_Document
+
+title Code Diagram - Review Document
+
+
+top to bottom direction
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam roundCorner 6
+skinparam rectangle {
+    BackgroundColor #F7F9FC
+    BorderColor #5B7DB1
+}
+skinparam database {
+    BackgroundColor #EEF7EE
+    BorderColor #6A9F6A
+}
+skinparam cloud {
+    BackgroundColor #FFF6E5
+    BorderColor #C9A253
+}
+skinparam arrowColor #3F5F8F
+skinparam linetype ortho
+skinparam nodesep 40
+skinparam ranksep 50
+
+
+actor "Immediate Supervisor (L1) /\nSection Head (L2) /\nDivision Chief (L3)" as user
+
+
+rectangle "DocuFlow Authentication" as authGroup {
+    rectangle "<b>Login.jsx</b>\nwindow.location.href = '/auth/google'\nSign in with Google button and the privacy notice\n(no email or password fields)" as loginPage
+    rectangle "<b>GoogleAuthController</b>\nredirect() / callback()\nLaravel Socialite sign-in; checks the account is active,\nsyncs the name and photo, starts the session" as authController
+}
+
+
+rectangle "DocuFlow Frontend - Manage Documents (React)" as frontend {
+    rectangle "<b>AppLayout.jsx</b>\nSidebar: Review Queue,\nMy Documents" as layout
+    rectangle "<b>ReviewQueue.jsx</b>\naxios.get('/api/dashboard/review-queue')\nDocuments waiting for this reviewer,\nincluding the ones they cover as OIC" as reviewQueue
+    rectangle "<b>NotificationsBell.jsx</b>\naxios.get('/api/notifications')\nOpens the document from a notification" as bell
+    rectangle "<b>Reviews/Show.jsx</b>\naxios.get('/api/reviews/{id}')\nReview screen: the document beside its details" as showPage
+    rectangle "<b>AttachmentList.jsx</b>\naxios.get('/api/reviews/{id}/files/{file}')\nPDF preview, Word and Excel Download,\nGoogle Workspace preview with\nOpen in Google Workspace" as attachments
+    rectangle "<b>RevisionHistory.jsx</b>\nRemarks and revision history, with\nsystem-generated records (moves, OICs,\nchanges marked completed)" as history
+    rectangle "<b>AiFeedbackPanel.jsx</b>\nAI feedback for their level only;\nAccept, Modify, Disregard, or Flag" as aiPanel
+    rectangle "<b>ReviewPanel.jsx</b>\nOfficial remarks, AI knowledge mark,\nand the next reviewer with their OIC;\nForward, Endorse, Approve, or Return" as reviewPanel
+    rectangle "<b>ConfirmDecisionDialog.jsx</b>\naxios.post('/api/reviews/{id}/decision')\nShows the decision and who receives it;\nthe review cannot be changed afterwards" as confirmDialog
+}
+
+
+rectangle "DocuFlow Backend - Laravel" as backend {
+    rectangle "<b>routes/api.php</b>\nauth:sanctum + check.access\nEvery request goes through CheckAccess" as routes
+    rectangle "<b>CheckAccess</b> (middleware)\nhandle()\nOnly the assigned reviewer or their OIC\nat the matching level" as checkAccess
+    rectangle "<b>ReviewController</b>\nshow() / download() / decide()\nShows the document, AI feedback, and warnings;\nmarks it Ongoing on first open; checks the\nremarks, AI responses, and selected L2" as reviewController
+    rectangle "<b>DocumentFileService</b>\nopen() / download()\nOpens files only after an access check" as fileService
+    rectangle "<b>WorkflowService</b>\nforward() / endorse() / approve()\nreturnToSource()\nAssigns the next reviewer or their OIC (never\nthe submitter or an earlier reviewer); Return\nrestarts at the first level" as workflowService
+    rectangle "<b>TatService</b>\nstop() / start() / isOverdue()\nWorking days from the setting (Monday to\nThursday by default), without non-working days" as tatService
+    rectangle "<b>AiKnowledgeService</b>\naddPending() / saveResponses()\nMarked remarks and Modify or Flag\nsuggestions (never for Other)" as aiKnowledgeService
+    rectangle "<b>NotificationService</b>\nnotify()\nNext reviewer: in-system and email;\nsubmitter: in-system; Return: submitter by\nemail too, earlier reviewers in-system" as notificationService
+    rectangle "<b>AuditLogService</b>\nrecord()\nForward, Endorse, Approve, Return,\nand file downloads" as auditService
+    rectangle "<b>CheckOverdueReviews</b> (scheduled command)\nhandle()\nRuns every working day; marks reviews past\nfive working days as overdue and sends\nthe reminders for each level" as overdueCheck
+    rectangle "<b>Review</b> (model)\nRead-only review record: reviewer (and the\nreviewer an OIC covered for), level, remarks,\ndecision, date and time" as reviewModel
+    rectangle "<b>Document</b> (model)\nStatus, review level, review state,\nand current reviewer" as documentModel
+    rectangle "<b>OicPeriod</b> (model)\nActive OIC of a reviewer" as oicModel
+}
+
+
+database "MySQL Database\ndocuments, reviews, OIC periods,\nAI feedback, AI knowledge,\nnotifications, audit logs" as mysql
+database "Uploaded File Storage\nPDF, DOCX, and XLSX files" as storage
+cloud "Google Workspace\nSign in with Google, file previews,\nemail through Gmail" as google
+
+
+' Sign in
+user --> loginPage
+loginPage --> authController : GET /auth/google
+authController --> google
+authController --> layout : Session started
+
+' Frontend
+layout --> reviewQueue
+layout --> bell
+reviewQueue --> showPage
+bell --> showPage
+showPage --> attachments
+showPage --> history
+showPage --> aiPanel
+showPage --> reviewPanel
+reviewPanel --> confirmDialog : Forward, Endorse, Approve, or Return
+attachments --> google : Preview
+
+' Frontend to backend (each box shows its own API call)
+showPage --> routes
+attachments --> routes
+confirmDialog --> routes
+
+' Backend
+routes --> checkAccess
+checkAccess --> reviewController
+reviewController --> fileService
+reviewController --> workflowService : Saves the decision
+reviewController --> aiKnowledgeService
+reviewController --> notificationService
+reviewController --> auditService
+reviewController --> documentModel
+workflowService --> reviewModel
+workflowService --> documentModel : Moves or returns it
+workflowService --> oicModel : Finds the OIC
+workflowService --> tatService
+overdueCheck --> tatService
+overdueCheck --> notificationService
+reviewModel --> mysql
+documentModel --> mysql
+oicModel --> mysql
+tatService --> mysql
+aiKnowledgeService --> mysql
+notificationService --> mysql
+notificationService --> google : Sends the email
+auditService --> mysql
+fileService --> storage
+
+@enduml
