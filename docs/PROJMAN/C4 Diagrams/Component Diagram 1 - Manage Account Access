@@ -1,0 +1,62 @@
+@startuml Component_Diagram_Manage_Account_Access
+
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Component.puml
+
+LAYOUT_TOP_DOWN()
+
+title Component Diagram - Manage Account Access
+
+
+Container(frontend, "Web Application", "React", "Runs in the browser. Shows the login page with the privacy notice and only the sections each role can use: My Documents, Review Queue, All Documents, and Submit Document, plus the search bar, document previews, the review screen with the AI feedback, reports, the profile, and in-system notifications. For the Super Admin: Audit Trail, All Documents, User Accounts, Holiday Calendar, and AI Settings.")
+
+Container_Boundary(backendBoundary, "Backend Application\n[Laravel / PHP]") {
+
+    Component(authController, "Authentication Controller", "Laravel Controller", "Handles Log In through Sign in with Google and Log Out. Checks that the Google account matches an active DocuFlow account, syncs the name and photo, creates or ends the session, and returns the main page and sidebar sections for the role. Never asks for a password or Google Drive permission.")
+
+    Component(profileController, "Profile Controller", "Laravel Controller", "Handles View Profile. Returns the read-only profile: photo, full name, email address, role, and account status.")
+
+    Component(accessMiddleware, "Access Middleware", "Laravel Middleware", "Checks the active session and ends it after 60 minutes of no activity or when the account is disabled. Allows only the sections, actions, and documents permitted by the role, ownership, reviewer or OIC assignment, or Super Admin access.")
+
+    Component(googleClient, "Google Workspace Client", "Laravel Socialite / Google API Client", "Connects to Google Workspace for Sign in with Google. Uses DocuFlow's own account to check that it can read each linked Google Workspace file and to read the content of the files shared with it.")
+
+    Component(auditService, "Audit Logging Service", "Laravel Service", "Writes read-only audit records with a server-generated timestamp, including the old and new values when something is changed.")
+
+}
+
+System_Ext(googleWorkspace, "Google Workspace", "Handles Sign in with Google (including staff who use a personal Gmail account), lets DocuFlow's own account read only the files shared with it, shows previews of Google Workspace files, and delivers email notifications through Gmail.")
+
+ContainerDb(database, "DocuFlow Database", "MySQL (database server)", "Stores user accounts and roles (including the Primary and Backup Super Admin), OIC periods, documents and their revisions, Google Workspace links, file details and locations, document hashes, review records and remarks, AI feedback, AI knowledge and settings, the holiday calendar and working days, in-system notifications, the audit trail, and the background job queue.")
+
+
+' Left-to-right order inside each row (rows come from the arrows)
+Lay_R(authController, profileController)
+Lay_R(googleClient, auditService)
+Lay_R(googleWorkspace, database)
+
+Rel_D(frontend, accessMiddleware, "Sends profile and log\nout requests", "HTTPS / JSON")
+
+Rel_D(frontend, authController, "Sends log in requests", "HTTPS / JSON")
+
+Rel_D(frontend, googleWorkspace, "Redirects to Sign in\nwith Google", "HTTPS")
+
+Rel_D(accessMiddleware, authController, "Passes log out requests")
+
+Rel_D(accessMiddleware, profileController, "Passes profile requests")
+
+Rel_D(accessMiddleware, auditService, "Records session\ntimeouts")
+
+Rel_D(accessMiddleware, database, "Checks the account's\nrole and status", "SQL")
+
+Rel_D(authController, googleClient, "Gets the verified\nGoogle account")
+
+Rel_D(authController, auditService, "Records logins, blocked\nlogins, and logouts")
+
+Rel_D(authController, database, "Checks the\naccount and\nstatus; saves the\nname, photo, and\nlast login date", "SQL")
+
+Rel_D(profileController, database, "Reads the profile", "SQL")
+
+Rel_D(googleClient, googleWorkspace, "Gets the email address,\nname, and photo", "OAuth 2.0")
+
+Rel_D(auditService, database, "Writes audit records", "SQL")
+
+@enduml
