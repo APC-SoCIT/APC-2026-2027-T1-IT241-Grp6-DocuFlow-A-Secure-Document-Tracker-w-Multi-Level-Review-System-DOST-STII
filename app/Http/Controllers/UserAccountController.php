@@ -4,7 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Services\AccountStatusService;
 use App\Services\DivisionChiefService;
+use App\Services\ReviewerTransferService;
 use App\Services\UserAccountService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,6 +25,8 @@ class UserAccountController extends Controller
     public function __construct(
         private UserAccountService $accounts,
         private DivisionChiefService $divisionChief,
+        private AccountStatusService $status,
+        private ReviewerTransferService $transfers,
     ) {}
 
     /**
@@ -126,6 +130,48 @@ class UserAccountController extends Controller
     }
 
     /**
+     * Disable an account, with a reason. Its waiting documents move to the
+     * chosen replacement, or go back to their submitters when nobody can take them.
+     */
+    public function disable(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:500'],
+            'replacement_id' => ['nullable', 'integer'],
+        ], ['reason.required' => 'Give a reason for disabling the account.']);
+
+        $result = $this->status->disable($request->user(), $user, $validated['reason'], $validated['replacement_id'] ?? null);
+
+        return redirect()->route('users.index')->with('success', "{$user->full_name}'s account was disabled.".$this->movedText($result));
+    }
+
+    /**
+     * Reactivate an account with its role. A previous Division Chief (L3)
+     * replaces the current one.
+     */
+    public function reactivate(Request $request, User $user): RedirectResponse
+    {
+        $handover = $this->status->reactivate($request->user(), $user);
+
+        return redirect()->route('users.index')->with('success', "{$user->full_name}'s account was reactivated.".($handover ? $this->movedText($handover) : ''));
+    }
+
+    /**
+     * " 3 documents moved, 1 returned to its submitter." (or nothing).
+     *
+     * @param  array{moved: int, returned: int}  $result
+     */
+    private function movedText(array $result): string
+    {
+        $parts = array_filter([
+            $result['moved'] ? $result['moved'].' '.($result['moved'] === 1 ? 'document' : 'documents').' moved' : null,
+            $result['returned'] ? $result['returned'].' returned to '.($result['returned'] === 1 ? 'its submitter' : 'their submitters') : null,
+        ]);
+
+        return $parts === [] ? '' : ' '.ucfirst(implode(', ', $parts)).'.';
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function row(User $user): array
@@ -146,6 +192,28 @@ class UserAccountController extends Controller
             // An open OIC period: who covers for this account, or whom this account covers.
             'oic' => $absence?->oic?->full_name,
             'oic_for' => $covering?->absentReviewer?->full_name,
+            ...$this->waitingDocuments($user),
+            'disable_blocked' => $user->isActive() ? $this->status->disableBlockedReason($user) : null,
+        ];
+    }
+
+    /**
+     * The documents waiting for this reviewer at Level 1 or 2, and who can
+     * take them over.
+     *
+     * @return array{waiting: int, review_level: ?int, level_role: ?string, replacements: list<array{id: int, name: string}>}
+     */
+    private function waitingDocuments(User $user): array
+    {
+        $level = $user->reviewLevel();
+        $waiting = $user->isActive() && in_array($level, [1, 2], true) ? $this->transfers->waitingFor($user, [1, 2]) : collect();
+
+        return [
+            'waiting' => $waiting->count(),
+            'review_level' => $level,
+            'level_role' => $user->roleLabel(),
+            'replacements' => $waiting->isEmpty() ? [] : $this->transfers->replacementOptions($user, $waiting)
+                ->map(fn (User $u) => ['id' => $u->id, 'name' => $u->full_name])->values()->all(),
         ];
     }
 
