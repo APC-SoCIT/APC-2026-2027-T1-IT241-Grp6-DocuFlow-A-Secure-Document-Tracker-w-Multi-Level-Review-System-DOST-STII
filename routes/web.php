@@ -83,6 +83,8 @@ Route::middleware('auth')->group(function () {
             ->name('users.disable');
         Route::post('/users/{user}/reactivate', [UserAccountController::class, 'reactivate'])
             ->name('users.reactivate');
+        Route::post('/users/{user}/role', [UserAccountController::class, 'changeRole'])
+            ->name('users.role');
         Route::get('/holiday-calendar', [HolidayCalendarController::class, 'index'])
             ->name('holiday-calendar.index');
         Route::get('/ai-settings', [AiSettingsController::class, 'index'])

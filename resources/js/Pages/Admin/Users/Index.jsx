@@ -19,6 +19,7 @@ import { Head, router } from '@inertiajs/react';
 import { EllipsisIcon, UserPlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { AddAccountDialog, EditAccountDialog } from './AccountDialogs';
+import RoleDialog from './RoleDialog';
 import { DisableDialog, ReactivateDialog } from './StatusDialogs';
 
 const COLUMNS = ['Full name', 'Email address', 'Role', 'Status', 'Last login', ''];
@@ -114,6 +115,7 @@ function RowActions({ user, open }) {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
                 <DropdownMenuItem onSelect={() => open('edit', user)}>Edit</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => open('role', user)}>Change Role</DropdownMenuItem>
                 {user.status === 'Active' ? (
                     <DropdownMenuItem onSelect={() => open('disable', user)}>Disable</DropdownMenuItem>
                 ) : (
@@ -205,6 +207,9 @@ export default function Index({ summary, users, filters, roleOptions, addableRol
 
             <AddAccountDialog open={adding} onOpenChange={setAdding} roles={addableRoles} divisionChief={divisionChief} />
             {action?.type === 'edit' && <EditAccountDialog key={action.user.id} user={action.user} open onOpenChange={close} />}
+            {action?.type === 'role' && (
+                <RoleDialog key={action.user.id} user={action.user} roles={addableRoles} divisionChief={divisionChief} open onOpenChange={close} />
+            )}
             {action?.type === 'disable' && <DisableDialog key={action.user.id} user={action.user} open onOpenChange={close} />}
             {action?.type === 'reactivate' && (
                 <ReactivateDialog key={action.user.id} user={action.user} divisionChief={divisionChief} open onOpenChange={close} />

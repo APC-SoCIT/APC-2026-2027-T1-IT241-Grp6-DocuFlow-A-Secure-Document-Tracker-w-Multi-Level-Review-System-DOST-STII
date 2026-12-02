@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\AccountStatusService;
 use App\Services\DivisionChiefService;
 use App\Services\ReviewerTransferService;
+use App\Services\RoleChangeService;
 use App\Services\UserAccountService;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +28,7 @@ class UserAccountController extends Controller
         private DivisionChiefService $divisionChief,
         private AccountStatusService $status,
         private ReviewerTransferService $transfers,
+        private RoleChangeService $roles,
     ) {}
 
     /**
@@ -157,6 +159,29 @@ class UserAccountController extends Controller
     }
 
     /**
+     * Change Role. Waiting documents move to the chosen replacement, or go
+     * back to their submitters; making someone the Division Chief (L3)
+     * replaces the current one.
+     */
+    public function changeRole(Request $request, User $user): RedirectResponse
+    {
+        $validated = $request->validate([
+            'role' => ['required', Rule::in(RoleChangeService::ROLES)],
+            'replacement_id' => ['nullable', 'integer'],
+        ], ['role.required' => 'Choose a role.']);
+
+        $result = $this->roles->change($request->user(), $user, $validated['role'], $validated['replacement_id'] ?? null);
+        $message = "{$user->full_name} is now ".Role::LABELS[$validated['role']].'.'.$this->movedText($result);
+        if ($handover = $result['handover']) {
+            $message .= " {$handover['moved']} ".($handover['moved'] === 1 ? 'document' : 'documents')
+                .' waiting for Level 3 review moved to them'
+                .($handover['returned'] ? ", and {$handover['returned']} returned to their submitters" : '').'.';
+        }
+
+        return redirect()->route('users.index')->with('success', $message);
+    }
+
+    /**
      * " 3 documents moved, 1 returned to its submitter." (or nothing).
      *
      * @param  array{moved: int, returned: int}  $result
@@ -194,6 +219,8 @@ class UserAccountController extends Controller
             'oic_for' => $covering?->absentReviewer?->full_name,
             ...$this->waitingDocuments($user),
             'disable_blocked' => $user->isActive() ? $this->status->disableBlockedReason($user) : null,
+            'role_blocked' => $this->roles->blockedReason($user),
+            'division_chief_blocked' => $user->isSuperAdmin() ? null : $this->roles->divisionChiefBlockedReason($user),
         ];
     }
 
