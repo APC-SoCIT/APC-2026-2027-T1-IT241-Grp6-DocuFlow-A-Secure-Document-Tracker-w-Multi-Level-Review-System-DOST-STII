@@ -27,8 +27,7 @@ data model:
 | **UC-03.5** Holiday Calendar | Non-working days by year, and the working days |
 | **UC-03.6 / 03.7** AI Settings | Pending Review, Knowledge Base and Configuration; reviewers can mark their remarks for AI knowledge review |
 
-Not included yet: sending email (notifications are in-system; the ones meant
-to be emailed are saved with email status "Pending"), the AI Assistant itself (AI Settings is ready for it, and
+Not included yet: the AI Assistant itself (AI Settings is ready for it, and
 "Turn On" says it cannot be reached), the Google Drive check for links, and
 Generate Report (PDF/Excel).
 

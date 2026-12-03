@@ -5,14 +5,18 @@ namespace App\Services;
 use App\Models\Document;
 use App\Models\Notification;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
+
+use function Illuminate\Support\defer;
 
 /**
- * Notifications. In-system ones show in the bell; email is not sent yet, so
- * a notification that needs email waits with email_status "Pending" until
- * the email sender is added.
+ * Notifications. In-system ones show in the bell; the ones that need email
+ * are emailed right away.
  */
 class NotificationService
 {
+    public function __construct(private EmailSender $emails) {}
+
     /**
      * @param  string  $type  One of the Notification::TYPE_ constants.
      * @param  string  $channel  One of the Notification::CHANNEL_ constants.
@@ -24,7 +28,7 @@ class NotificationService
         ?Document $document = null,
         string $channel = Notification::CHANNEL_IN_SYSTEM_ONLY,
     ): Notification {
-        return Notification::create([
+        $notification = Notification::create([
             'receiver_id' => $receiver instanceof User ? $receiver->id : $receiver,
             'document_id' => $document?->id,
             'type' => $type,
@@ -34,5 +38,13 @@ class NotificationService
                 ? Notification::EMAIL_NOT_NEEDED
                 : Notification::EMAIL_PENDING,
         ]);
+
+        // Only once everything is saved, and after the page has been sent, so
+        // nobody waits for the mail server.
+        if ($channel !== Notification::CHANNEL_IN_SYSTEM_ONLY && $this->emails->isOn()) {
+            DB::afterCommit(fn () => defer(fn () => $this->emails->send($notification))->always());
+        }
+
+        return $notification;
     }
 }

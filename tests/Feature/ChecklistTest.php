@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\Notification;
 use App\Models\Review;
 use App\Models\User;
+use App\Services\EmailSender;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -54,7 +55,7 @@ class ChecklistTest extends TestCase
 
     private function breakNotifications(): void
     {
-        $this->app->instance(NotificationService::class, new class extends NotificationService
+        $this->app->instance(NotificationService::class, new class(app(EmailSender::class)) extends NotificationService
         {
             public function notify(User|int $receiver, string $type, string $message, ?Document $document = null, string $channel = Notification::CHANNEL_IN_SYSTEM_ONLY): Notification
             {

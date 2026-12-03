@@ -18,6 +18,9 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
+        // Seeding never sends emails.
+        config(['docuflow.send_emails' => false]);
+
         $this->call([
             RoleSeeder::class,
             DocumentTypeSeeder::class,

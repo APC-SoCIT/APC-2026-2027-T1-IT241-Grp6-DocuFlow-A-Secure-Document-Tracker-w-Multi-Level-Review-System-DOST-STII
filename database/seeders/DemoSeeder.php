@@ -76,6 +76,9 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
+        // Seeding never sends emails.
+        config(['docuflow.send_emails' => false]);
+
         self::$running = true;
         $clock = Carbon::getTestNow();
 
