@@ -216,6 +216,7 @@ app/
     OverdueService.php             the overdue marks
     OverdueReminderService.php     daily overdue reminders
     HolidayService.php             Holiday Calendar and working days
+    AiFeedbackService.php          why a submission has no AI feedback, per review level
     AiSettingsService.php          AI knowledge entries and the AI Assistant settings
     AuditTrailService.php          Audit Trail filters and exports
     DashboardService.php           the summary numbers

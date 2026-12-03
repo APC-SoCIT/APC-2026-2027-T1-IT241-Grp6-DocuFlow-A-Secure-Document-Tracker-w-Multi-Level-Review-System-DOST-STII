@@ -86,6 +86,7 @@ class WorkflowService
         private AuditService $audit,
         private AssignmentService $assignments,
         private ReferenceNumberService $references,
+        private AiFeedbackService $aiFeedback,
     ) {}
 
     /**
@@ -229,6 +230,7 @@ class WorkflowService
                 $this->recordSubmission(AuditLog::DOCUMENT_SUBMITTED, $submitter, $document, $duplicates, [
                     'version' => 1,
                     'attachments' => count($attachments),
+                    ...$this->recordAiFeedback($version),
                 ]);
 
                 return $document;
@@ -302,6 +304,7 @@ class WorkflowService
             $this->recordSubmission(AuditLog::DOCUMENT_RESUBMITTED, $submitter, $locked, $duplicates, [
                 'version' => $number,
                 'attachments' => count($attachments),
+                ...$this->recordAiFeedback($version),
             ]);
             $document->setRawAttributes($locked->fresh()->getAttributes(), true);
         }));
@@ -463,6 +466,7 @@ class WorkflowService
                     'version' => $version->version_number,
                     'attempt' => $version->attempt_number,
                     'attachments' => $version->attachments()->count(),
+                    ...$this->recordAiFeedback($version),
                 ], 'Corrected and submitted again after cancelling.');
                 $document->setRawAttributes($locked->fresh()->getAttributes(), true);
             });
@@ -503,6 +507,7 @@ class WorkflowService
                 'version' => $version->version_number,
                 'attempt' => $version->attempt_number,
                 'attachments' => $version->attachments()->count(),
+                ...$this->recordAiFeedback($version),
             ], 'Corrected and submitted again after cancelling.');
             $document->setRawAttributes($locked->fresh()->getAttributes(), true);
         }));
@@ -559,6 +564,17 @@ class WorkflowService
             $row['duplicate_reference'] = $duplicates->referenceFor((new Attachment)->duplicateKey($row));
             $version->attachments()->create($row);
         }
+    }
+
+    /**
+     * Record the version's AI feedback. When that fails the submission goes
+     * on, and its audit row says so.
+     *
+     * @return array<string, bool>
+     */
+    private function recordAiFeedback(DocumentVersion $version): array
+    {
+        return $this->aiFeedback->recordFor($version) ? [] : ['ai_feedback_not_recorded' => true];
     }
 
     /**

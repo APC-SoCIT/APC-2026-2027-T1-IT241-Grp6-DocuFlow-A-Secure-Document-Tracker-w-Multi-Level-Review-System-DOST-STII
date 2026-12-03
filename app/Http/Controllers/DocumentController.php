@@ -550,7 +550,8 @@ class DocumentController extends Controller
         if (! $this->workflow->isAwaitingReviewBy($document, $user)) {
             return null;
         }
-        $level = $this->assignments->openAssignmentOf($document)->review_level;
+        $open = $this->assignments->openAssignmentOf($document);
+        $level = $open->review_level;
         $forwardOptions = $level === 1 ? $this->workflow->forwardOptionsFor($document, $user) : collect();
         $l3 = $level === 2 ? $this->workflow->divisionChiefFor($document, $user) : null;
 
@@ -572,6 +573,8 @@ class DocumentController extends Controller
             },
             // Remarks on an "Other" document can't be marked for AI knowledge.
             'canMarkForAi' => ! $document->documentType->isOther(),
+            // Of the version and level under review; null when there is no row.
+            'aiFeedbackStatus' => $open->version->aiFeedback()->where('review_level', $level)->value('status'),
         ];
     }
 

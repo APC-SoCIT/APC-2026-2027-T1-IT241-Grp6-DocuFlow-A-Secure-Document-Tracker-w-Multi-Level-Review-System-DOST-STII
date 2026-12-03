@@ -1,3 +1,4 @@
+import AiFeedback from '@/Components/AiFeedback';
 import AttachmentList from '@/Components/AttachmentList';
 import CancelSubmission, { MarkChangesCompleted } from '@/Components/CancelSubmission';
 import DocumentHistory from '@/Components/DocumentHistory';
@@ -147,6 +148,8 @@ export default function Show({
                             </AlertDescription>
                         </Alert>
                     )}
+
+                    {review && <AiFeedback status={review.aiFeedbackStatus} />}
 
                     {review && <ReviewPanel controller={reviewController} />}
 
