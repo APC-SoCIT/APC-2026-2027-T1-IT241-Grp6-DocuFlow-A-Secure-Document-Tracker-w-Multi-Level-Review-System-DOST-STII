@@ -1,0 +1,82 @@
+' DocuFlow - Deployment Diagram (UML), Draft 1 - Nov 26, 2026
+' Environment shown: the planned DOST-STII pilot (on-premise), not the Railway prototype.
+' Based on the V8 Container Diagram (Nov 21), the paper's Technical Background, and the DOST-STII client answers (#35, #36, #39).
+' Names match the Container Diagram so the C4 set and this diagram stay consistent.
+' No legend or notes (professor's preference).
+
+@startuml Deployment_Diagram
+
+title Deployment Diagram - DocuFlow: A Secure Document Tracker with Multi-Level Review System for DOST-STII
+
+skinparam shadowing false
+skinparam defaultFontSize 12
+skinparam nodesep 60
+skinparam ranksep 70
+skinparam ArrowColor #444444
+skinparam node {
+  BackgroundColor #FFFFFF
+  BorderColor #444444
+}
+skinparam artifact {
+  BackgroundColor #EAF6FB
+  BorderColor #0089B8
+}
+skinparam rectangle {
+  BackgroundColor #FCFCFC
+  BorderColor #999999
+}
+
+rectangle "DOST-STII Office Network (on-premise)" as dost {
+
+  node "Staff Computer\n(office PC or laptop)" <<device>> as pc {
+    node "Web Browser" <<executionEnvironment>> as browser {
+      artifact "DocuFlow Web Application\n(React build files)" as webapp
+    }
+  }
+
+  node "Application Server" <<device>> as appServer {
+    node "Apache HTTP Server with PHP" <<executionEnvironment>> as apache {
+      artifact "DocuFlow Backend Application\n(Laravel / PHP)" as backend
+    }
+    node "PHP Command Line" <<executionEnvironment>> as phpCli {
+      artifact "Background Jobs and Daily Overdue Check\n(Laravel queue worker and scheduler)" as jobs
+    }
+    artifact "Uploaded File Storage\n(private Laravel storage\non the server disk)" as files
+  }
+
+  node "Database Server" <<device>> as dbServer {
+    node "MySQL Server" <<executionEnvironment>> as mysql {
+      artifact "DocuFlow Database\n(MySQL schema)" as db
+    }
+  }
+
+  node "AI Server\n(DOST-STII hardware)" <<device>> as aiServer {
+    node "Ollama" <<executionEnvironment>> as ollama {
+      artifact "AI Language Model\n(chosen during setup)" as model
+    }
+  }
+}
+
+node google <<cloud service>> [
+  <b>Google Workspace</b>
+  (Google cloud servers)
+  ----
+  Sign in with Google
+  Google Drive API (only files shared
+  with DocuFlow's account)
+  Gmail (DocuFlow sender account)
+]
+
+
+' Communication paths (solid lines, labeled with the protocol)
+pc "1..*" -down- "1" appServer : HTTPS\n(office network)
+
+appServer -down- dbServer : TCP/IP\n(MySQL connection)
+
+appServer -down- aiServer : HTTP\n(Ollama API over the\nlocal network)
+
+appServer -right- google : HTTPS (OAuth 2.0, Google Drive API)\nSMTP over TLS (Gmail)
+
+pc -right- google : HTTPS\n(Sign in with Google,\nGoogle file previews)
+
+@enduml
