@@ -13,7 +13,7 @@ import { Head, router } from '@inertiajs/react';
 import { ChevronDownIcon, DownloadIcon, OctagonXIcon } from 'lucide-react';
 import { useState } from 'react';
 
-const COLUMNS = ['Date and time', 'Account name', 'Role', 'Action', 'Target'];
+const COLUMNS = ['Date and time', 'Account name', 'Role', 'Action', 'Affected Account or Document'];
 
 function apply(filters) {
     const cleaned = Object.fromEntries(Object.entries(filters).filter(([, value]) => value));
@@ -157,7 +157,7 @@ function Details({ record, open, onOpenChange }) {
                                 <dd>{record.role}</dd>
                                 <dt className="text-muted-foreground">Action</dt>
                                 <dd>{record.action}</dd>
-                                <dt className="text-muted-foreground">Target</dt>
+                                <dt className="text-muted-foreground">Affected Account or Document</dt>
                                 <dd>{record.target}</dd>
                                 {record.details && (
                                     <>

@@ -23,7 +23,7 @@
                 <th>Account name</th>
                 <th>Role</th>
                 <th>Action</th>
-                <th>Target</th>
+                <th>Affected Account or Document</th>
             </tr>
         </thead>
         <tbody>

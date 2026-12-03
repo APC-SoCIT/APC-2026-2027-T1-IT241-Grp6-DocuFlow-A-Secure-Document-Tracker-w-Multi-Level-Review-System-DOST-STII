@@ -84,7 +84,7 @@ class AuditTrailService
     public function csv(Collection $logs): string
     {
         $out = fopen('php://temp', 'r+');
-        fputcsv($out, ['Date and time', 'Account name', 'Role', 'Action', 'Target'], escape: '');
+        fputcsv($out, ['Date and time', 'Account name', 'Role', 'Action', 'Affected Account or Document'], escape: '');
         foreach ($logs as $log) {
             fputcsv($out, $this->exportRow($log), escape: '');
         }

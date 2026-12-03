@@ -147,7 +147,7 @@ class AuditTrailTest extends TestCase
             ->assertHeader('content-disposition', 'attachment; filename="docuflow-audit-trail-2026-12-02.csv"');
 
         $lines = array_values(array_filter(explode("\n", trim($response->getContent()))));
-        $this->assertSame("\u{FEFF}\"Date and time\",\"Account name\",Role,Action,Target", $lines[0]);
+        $this->assertSame("\u{FEFF}\"Date and time\",\"Account name\",Role,Action,\"Affected Account or Document\"", $lines[0]);
         $this->assertCount(61, $lines, 'the header and all 60 filtered records, not just one page');
         $this->assertStringContainsString('Logged in', $lines[1]);
 
