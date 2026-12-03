@@ -124,7 +124,8 @@ Then open http://localhost:8000.
 Real accounts use Sign in with Google (the `GOOGLE_*` variables). Email and
 password login is only for the demo accounts, while
 `DOCUFLOW_DEMO_LOGIN=true`. All passwords are `password`, or
-`DOCUFLOW_DEMO_PASSWORD` when it is set.
+`DOCUFLOW_DEMO_PASSWORD` when it is set. The addresses below keep working even
+when an account was given a real one (`DOCUFLOW_*_EMAIL`).
 
 | Email | Role |
 |---|---|

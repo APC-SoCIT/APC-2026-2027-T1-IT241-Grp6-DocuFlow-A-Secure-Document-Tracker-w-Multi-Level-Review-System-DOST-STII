@@ -79,6 +79,30 @@ class SeederAccountsTest extends TestCase
         $this->assertGreaterThan(0, User::where('email', 'source@example.com')->sole()->submittedDocuments()->count());
     }
 
+    public function test_the_demo_addresses_still_log_in_to_the_same_accounts(): void
+    {
+        $this->useOtherEmails();
+        $this->seed();
+        $addresses = ['source@docuflow.test' => 'source', 'L1@docuflow.test' => 'l1', 'l2@docuflow.test' => 'l2', 'l3@docuflow.test' => 'l3', 'superadmin@docuflow.test' => 'super_admin'];
+
+        foreach ($addresses as $address => $key) {
+            $this->post(route('login'), ['email' => $address, 'password' => 'wrong'])->assertSessionHasErrors('email');
+            $this->assertGuest();
+            $this->post(route('login'), ['email' => $address, 'password' => 'a-strong-one'])->assertSessionHasNoErrors();
+            $this->assertAuthenticatedAs(User::where('email', "{$key}@example.com")->sole());
+            $this->post(route('logout'));
+        }
+
+        // The Backup Super Admin is disabled, whichever address is used.
+        $this->post(route('login'), ['email' => 'backupadmin@docuflow.test', 'password' => 'a-strong-one'])
+            ->assertSessionHasErrors(['email' => 'Your account is disabled. Please contact DOST-STII IT.']);
+
+        // Not while the demo login is off.
+        config(['docuflow.demo_login' => false]);
+        $this->post(route('login'), ['email' => 'l1@docuflow.test', 'password' => 'a-strong-one'])->assertNotFound();
+        $this->assertGuest();
+    }
+
     public function test_two_accounts_with_the_same_email_are_refused(): void
     {
         config(['docuflow.l1_email' => 'same@example.com', 'docuflow.super_admin_email' => 'same@example.com']);

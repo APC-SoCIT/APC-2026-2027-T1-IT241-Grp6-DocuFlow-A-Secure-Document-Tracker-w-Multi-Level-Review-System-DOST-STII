@@ -46,7 +46,7 @@ class LoginRequest extends FormRequest
     {
         $this->ensureIsNotRateLimited();
 
-        if (! Auth::validate($this->only('email', 'password'))) {
+        if (! Auth::validate(['email' => $this->accountEmail(), 'password' => $this->string('password')->value()])) {
             RateLimiter::hit($this->throttleKey());
 
             throw ValidationException::withMessages([
@@ -72,6 +72,28 @@ class LoginRequest extends FormRequest
         Auth::login($user, false);
 
         RateLimiter::clear($this->throttleKey());
+    }
+
+    /**
+     * The email address to log in with. A seeded account that was given a
+     * real address can still be reached by its demo address.
+     */
+    private function accountEmail(): string
+    {
+        $email = $this->string('email')->value();
+        if (User::where('email', $email)->exists()) {
+            return $email;
+        }
+
+        return match (strtolower($email)) {
+            'source@docuflow.test' => config('docuflow.source_email'),
+            'l1@docuflow.test' => config('docuflow.l1_email'),
+            'l2@docuflow.test' => config('docuflow.l2_email'),
+            'l3@docuflow.test' => config('docuflow.l3_email'),
+            'superadmin@docuflow.test' => config('docuflow.super_admin_email'),
+            'backupadmin@docuflow.test' => config('docuflow.backup_admin_email'),
+            default => $email,
+        };
     }
 
     /**
