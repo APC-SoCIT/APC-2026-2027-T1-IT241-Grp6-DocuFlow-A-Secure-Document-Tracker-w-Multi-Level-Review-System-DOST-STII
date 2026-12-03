@@ -561,7 +561,7 @@ class WorkflowService
     {
         foreach ($rows as $row) {
             unset($row['kept']);
-            $row['duplicate_reference'] = $duplicates->referenceFor((new Attachment)->duplicateKey($row));
+            $row['duplicate_reference'] = $duplicates->referenceFor((new Attachment)->duplicateKeys($row));
             $version->attachments()->create($row);
         }
     }

@@ -9,11 +9,12 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Spots a submission that was probably submitted before: an uploaded file
- * with the same SHA-256 hash, or a link to the same Google file (the ID in
- * its address). Attachments of replaced versions (cancelled and corrected)
- * and of cancelled documents don't count. For a resubmission it also spots
- * that nothing changed since the last submission.
+ * Spots a submission that was probably submitted before: an uploaded or
+ * linked file with the same SHA-256 hash, or a link to the same Google file
+ * (the ID in its address). A link that could not be read is left out.
+ * Attachments of replaced versions (cancelled and corrected) and of cancelled
+ * documents don't count. For a resubmission it also spots that nothing
+ * changed since the last submission.
  */
 class DuplicateCheckService
 {
@@ -21,39 +22,46 @@ class DuplicateCheckService
      * Check what is about to be submitted.
      *
      * @param  string  $source  'link' or 'file' (the form's choice)
-     * @param  list<string>  $links
+     * @param  array<int, string>  $links
      * @param  list<UploadedFile>  $files
      * @param  Document|null  $except  The document being (re)submitted, never its own duplicate.
      * @param  Collection<int, Attachment>|null  $previous  For a resubmission: the submission it follows, to spot "nothing changed".
+     * @param  array<int, LinkCheck>  $checks  What Google Drive said about each link, with the same keys.
      */
-    public function check(string $source, array $links, array $files, ?Document $except = null, ?Collection $previous = null): DuplicateCheck
+    public function check(string $source, array $links, array $files, ?Document $except = null, ?Collection $previous = null, array $checks = []): DuplicateCheck
     {
-        [$hashes, $unchecked] = $source === 'file' ? $this->hashUploads($files) : [[], []];
-        $fileIds = $source === 'link'
-            ? array_values(array_filter(array_map(Attachment::googleFileIdFrom(...), $links)))
-            : [];
+        if ($source === 'file') {
+            [$hashes, $unchecked] = $this->hashUploads($files);
+            $items = array_map(fn (string $hash) => $this->item(Attachment::KIND_FILE, $hash), $hashes);
 
-        return $this->checkKeys($hashes, $fileIds, $unchecked, $except, $previous);
+            return $this->checkItems($items, $unchecked, $unchecked === [], $except, $previous);
+        }
+
+        $items = [];
+        $unchecked = [];
+        foreach ($links as $i => $url) {
+            $check = $checks[$i] ?? new LinkCheck(Attachment::CHECK_CHECKED);
+            $items[] = $this->item(Attachment::KIND_LINK, $check->contentHash, Attachment::googleFileIdFrom($url), $check->isChecked());
+            if (! $check->isChecked()) {
+                $unchecked[] = $url;
+            }
+        }
+
+        return $this->checkItems($items, $unchecked, true, $except, $previous);
     }
 
     /**
-     * Check attachments that are kept as they are (already stored, with
-     * their hash or Google file ID).
+     * Check files that are kept as they are (already stored, with their hash).
      *
      * @param  Collection<int, Attachment>  $kept
      * @param  Collection<int, Attachment>|null  $previous
      */
     public function checkKept(Collection $kept, Document $except, ?Collection $previous = null): DuplicateCheck
     {
-        $files = $kept->where('kind', Attachment::KIND_FILE);
+        $unchecked = $kept->whereNull('content_hash')->pluck('file_name')->values()->all();
+        $items = $kept->whereNotNull('content_hash')->toBase()->map(fn (Attachment $a) => $this->itemOf($a))->values()->all();
 
-        return $this->checkKeys(
-            $files->pluck('content_hash')->filter()->values()->all(),
-            $kept->where('kind', Attachment::KIND_LINK)->map(fn (Attachment $a) => $a->duplicateKey())->filter()->values()->all(),
-            $files->whereNull('content_hash')->pluck('file_name')->values()->all(),
-            $except,
-            $previous,
-        );
+        return $this->checkItems($items, $unchecked, $unchecked === [], $except, $previous);
     }
 
     /**
@@ -64,28 +72,29 @@ class DuplicateCheckService
      * @param  list<string>  $googleFileIds
      * @return array<string, Document>
      */
-    public function findMatches(array $hashes, array $googleFileIds, ?Document $except = null): array
+    private function findMatches(array $hashes, array $googleFileIds, ?Document $except): array
     {
-        $candidates = collect();
+        $found = [];
 
+        // A linked file and an uploaded one can be the same file.
         if ($hashes !== []) {
-            $candidates = $candidates->merge($this->countedAttachments($except)->whereIn('content_hash', $hashes)->get());
+            foreach ($this->countedAttachments($except)->whereIn('content_hash', $hashes)->get() as $attachment) {
+                $found[$attachment->content_hash][] = $attachment->version->document;
+            }
         }
         foreach (array_unique($googleFileIds) as $id) {
-            $candidates = $candidates->merge($this->countedAttachments($except)
+            $attachments = $this->countedAttachments($except)
                 ->where('kind', Attachment::KIND_LINK)
                 // A wide match ("_" matches any character); the exact ID is checked below.
-                ->where('link_url', 'like', '%/d/'.$id.'%')
+                ->where('link_url', 'like', '%'.$id.'%')
                 ->get()
-                ->filter(fn (Attachment $a) => $a->duplicateKey() === $id));
+                ->filter(fn (Attachment $a) => Attachment::googleFileIdFrom((string) $a->link_url) === $id);
+            foreach ($attachments as $attachment) {
+                $found[$id][] = $attachment->version->document;
+            }
         }
 
-        $matches = [];
-        foreach ($candidates->sortBy(fn (Attachment $a) => $a->version->document_id) as $attachment) {
-            $matches[$attachment->duplicateKey()] ??= $attachment->version->document;
-        }
-
-        return $matches;
+        return array_map(fn (array $documents) => collect($documents)->sortBy('id')->first(), $found);
     }
 
     /**
@@ -104,19 +113,46 @@ class DuplicateCheckService
     }
 
     /**
-     * @param  list<string>  $hashes
-     * @param  list<string>  $fileIds
+     * One link or file to compare.
+     *
+     * @param  bool  $checked  False for a link that could not be read: it gets no duplicate check.
+     * @return array{kind: string, hash: ?string, id: ?string, checked: bool}
+     */
+    private function item(string $kind, ?string $hash, ?string $id = null, bool $checked = true): array
+    {
+        return ['kind' => $kind, 'hash' => $hash, 'id' => $id, 'checked' => $checked];
+    }
+
+    /**
+     * @return array{kind: string, hash: ?string, id: ?string, checked: bool}
+     */
+    private function itemOf(Attachment $attachment): array
+    {
+        return $this->item(
+            $attachment->kind,
+            $attachment->content_hash,
+            $attachment->isLink() ? Attachment::googleFileIdFrom((string) $attachment->link_url) : null,
+        );
+    }
+
+    /**
+     * @param  list<array{kind: string, hash: ?string, id: ?string, checked: bool}>  $items
      * @param  list<string>  $unchecked
+     * @param  bool  $allKnown  Whether everything submitted is in $items; otherwise "the same as before" can't be told.
      * @param  Collection<int, Attachment>|null  $previous
      */
-    private function checkKeys(array $hashes, array $fileIds, array $unchecked, ?Document $except, ?Collection $previous): DuplicateCheck
+    private function checkItems(array $items, array $unchecked, bool $allKnown, ?Document $except, ?Collection $previous): DuplicateCheck
     {
-        // With a file left unchecked, "the same as before" can't be told.
-        if ($previous !== null && $unchecked === [] && $this->sameAs($previous, $hashes, $fileIds)) {
-            return new DuplicateCheck(unchanged: true);
+        if ($previous !== null && $allKnown && $this->sameAs($previous, $items)) {
+            return new DuplicateCheck(unchanged: true, unchecked: $unchecked);
         }
 
-        $matches = $this->findMatches($hashes, $fileIds, $except);
+        $checked = collect($items)->where('checked', true);
+        $matches = $this->findMatches(
+            $checked->pluck('hash')->filter()->values()->all(),
+            $checked->pluck('id')->filter()->values()->all(),
+            $except,
+        );
         $first = collect($matches)->sortBy('id')->first();
 
         return new DuplicateCheck(
@@ -128,24 +164,30 @@ class DuplicateCheckService
     }
 
     /**
-     * The same set of files (by hash) or Google files (by ID) as $previous.
+     * The same set of files or links as $previous: by their content or, for a
+     * link whose content isn't known, by the Google file ID.
      *
      * @param  Collection<int, Attachment>  $previous
-     * @param  list<string>  $hashes
-     * @param  list<string>  $fileIds
+     * @param  list<array{kind: string, hash: ?string, id: ?string, checked: bool}>  $items
      */
-    private function sameAs(Collection $previous, array $hashes, array $fileIds): bool
+    private function sameAs(Collection $previous, array $items): bool
     {
-        $new = $hashes !== [] ? $hashes : $fileIds;
-        $kind = $hashes !== [] ? Attachment::KIND_FILE : Attachment::KIND_LINK;
-        $old = $previous->where('kind', $kind)->map(fn (Attachment $a) => $a->duplicateKey());
-
-        // Every old one must be known, and the kinds must match.
-        if ($new === [] || $old->count() !== $previous->count() || $old->contains(null)) {
+        $old = $previous->toBase()->map(fn (Attachment $a) => $this->itemOf($a))->values();
+        if ($items === [] || $old->count() !== count($items)) {
             return false;
         }
 
-        return collect($new)->sort()->values()->all() === $old->sort()->values()->all();
+        foreach ($items as $item) {
+            $match = $old->search(fn (array $o) => $o['kind'] === $item['kind'] && ($o['hash'] !== null && $item['hash'] !== null
+                ? $o['hash'] === $item['hash']
+                : $o['id'] !== null && $o['id'] === $item['id']));
+            if ($match === false) {
+                return false;
+            }
+            $old->forget($match);
+        }
+
+        return true;
     }
 
     /**

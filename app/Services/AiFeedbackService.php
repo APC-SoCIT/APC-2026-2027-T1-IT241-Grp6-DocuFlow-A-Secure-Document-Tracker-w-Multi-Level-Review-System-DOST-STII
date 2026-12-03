@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AiFeedback;
 use App\Models\AiSetting;
+use App\Models\Attachment;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use Illuminate\Database\DeadlockException;
@@ -28,7 +29,7 @@ class AiFeedbackService
         try {
             DB::transaction(function () use ($version) {
                 $document = $version->document;
-                $status = $this->statusFor($document);
+                $status = $this->statusFor($document, $version);
                 if ($status === null) {
                     return;
                 }
@@ -52,7 +53,7 @@ class AiFeedbackService
     /**
      * Why there is no AI feedback, or null when the document never gets any.
      */
-    private function statusFor(Document $document): ?string
+    private function statusFor(Document $document, DocumentVersion $version): ?string
     {
         $type = $document->documentType;
 
@@ -60,6 +61,7 @@ class AiFeedbackService
             $type->isOther() => null,
             ! AiSetting::value('is_enabled') => AiFeedback::STATUS_AI_OFF,
             ! $type->ai_feedback_enabled => AiFeedback::STATUS_TYPE_NOT_SELECTED,
+            $version->attachments()->where('check_result', Attachment::CHECK_CHECKED)->doesntExist() => AiFeedback::STATUS_NO_READABLE_FILE,
             default => AiFeedback::STATUS_AI_UNAVAILABLE,
         };
     }

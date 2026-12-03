@@ -3,6 +3,7 @@ import AttachmentList from '@/Components/AttachmentList';
 import CancelSubmission, { MarkChangesCompleted } from '@/Components/CancelSubmission';
 import DocumentHistory from '@/Components/DocumentHistory';
 import DocumentPreview from '@/Components/DocumentPreview';
+import LinkCheckNotice from '@/Components/LinkCheckNotice';
 import ReturnNotice from '@/Components/ReturnNotice';
 import ReviewPanel, { ReviewActions, useReview } from '@/Components/ReviewPanel';
 import ReviewState from '@/Components/ReviewState';
@@ -148,6 +149,8 @@ export default function Show({
                             </AlertDescription>
                         </Alert>
                     )}
+
+                    {review && <LinkCheckNotice linkChecks={review.linkChecks} />}
 
                     {review && <AiFeedback status={review.aiFeedbackStatus} />}
 

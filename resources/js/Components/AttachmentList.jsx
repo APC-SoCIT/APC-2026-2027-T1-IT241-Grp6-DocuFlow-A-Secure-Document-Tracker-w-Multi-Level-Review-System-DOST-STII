@@ -1,3 +1,4 @@
+import { Badge } from '@/Components/ui/badge';
 import { attachmentKind, attachmentName } from '@/lib/attachments';
 import { formatFileSize } from '@/lib/format';
 
@@ -36,6 +37,11 @@ export default function AttachmentList({ attachments }) {
                             <span className="min-w-0 truncate text-muted-foreground">{name} (unavailable)</span>
                         )}
                         {size && <span className="shrink-0 text-xs font-normal text-muted-foreground">{size}</span>}
+                        {attachment.not_shared && (
+                            <Badge variant="secondary" className="shrink-0 text-muted-foreground">
+                                Not shared with DocuFlow
+                            </Badge>
+                        )}
                     </li>
                 );
             })}

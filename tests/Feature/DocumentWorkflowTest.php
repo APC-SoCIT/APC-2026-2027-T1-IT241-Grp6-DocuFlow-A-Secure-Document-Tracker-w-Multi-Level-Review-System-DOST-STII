@@ -402,7 +402,7 @@ class DocumentWorkflowTest extends TestCase
             ->assertSessionHasErrors(['files.0' => 'big.pdf must be 10 MB or smaller.']);
     }
 
-    public function test_only_google_docs_sheets_and_slides_links_are_accepted(): void
+    public function test_only_google_docs_sheets_slides_and_drive_file_links_are_accepted(): void
     {
         $post = fn (string $link) => $this->actingAs($this->source)->post(route('documents.store'), [
             'document_type' => 'Report',
@@ -413,23 +413,27 @@ class DocumentWorkflowTest extends TestCase
 
         foreach ([
             'https://example.com/doc',
-            'https://drive.google.com/file/d/xyz/view',
-            'https://drive.google.com/open?id=xyz',
             'https://docs.google.com/forms/d/xyz/viewform',
             'https://drive.google.com/drive/folders/xyz',
+            'https://drive.google.com/open',
+            'https://drive.google.com/open?id=',
+            'https://drive.google.com/uc?id=xyz',
+            'https://drive.google.com.example.com/file/d/xyz/view',
             'http://docs.google.com/document/d/xyz/edit',
         ] as $rejected) {
-            $post($rejected)->assertSessionHasErrors(['links.0' => 'Use a Google Docs, Sheets, or Slides link.']);
+            $post($rejected)->assertSessionHasErrors(['links.0' => 'Use a Google Docs, Sheets, or Slides link, or a Google Drive link to a PDF, Word (DOCX), or Excel (XLSX) file.']);
         }
 
         foreach ([
             'https://docs.google.com/document/d/doc1/edit',
             'https://docs.google.com/spreadsheets/d/sheet1/edit#gid=0',
             'https://docs.google.com/presentation/d/slides1/edit',
+            'https://drive.google.com/file/d/xyz/view',
+            'https://drive.google.com/open?id=xyz2',
         ] as $accepted) {
             $post($accepted)->assertSessionHasNoErrors();
         }
-        $this->assertSame(3, Document::count());
+        $this->assertSame(5, Document::count());
     }
 
     public function test_other_needs_its_type_typed_and_description_is_optional(): void

@@ -12,7 +12,7 @@ final readonly class DuplicateCheck
     /**
      * @param  Document|null  $duplicateOf  The earliest other document with the same file or Google file.
      * @param  bool  $unchanged  A resubmission with exactly the same files or links as the last submission.
-     * @param  list<string>  $unchecked  Files that couldn't be hashed, so weren't checked.
+     * @param  list<string>  $unchecked  Files and links that couldn't be read, so weren't checked.
      * @param  array<string, string>  $matches  Each matching file hash or Google file ID => the reference number it matched.
      */
     public function __construct(
@@ -45,11 +45,19 @@ final readonly class DuplicateCheck
     }
 
     /**
-     * The reference number an attachment with this hash or Google file ID
-     * matched, saved on it when the submitter submits anyway.
+     * The reference number an attachment with these keys (its hash, its
+     * Google file ID) matched, saved on it when the submitter submits anyway.
+     *
+     * @param  list<string>  $keys
      */
-    public function referenceFor(?string $key): ?string
+    public function referenceFor(array $keys): ?string
     {
-        return $key !== null ? ($this->matches[$key] ?? null) : null;
+        foreach ($keys as $key) {
+            if (isset($this->matches[$key])) {
+                return $this->matches[$key];
+            }
+        }
+
+        return null;
     }
 }

@@ -52,12 +52,15 @@ return [
     | DocuFlow Google account
     |--------------------------------------------------------------------------
     |
-    | Submitters share each Google Workspace file with this account as Viewer.
-    | Placeholder until DOST-STII IT creates the real account.
+    | DocuFlow reads linked files as a Google Cloud service account: its key
+    | file, as base64. Without a key, links can't be checked. Submitters share
+    | each file with this account as Viewer (the key's own account when empty).
     |
     */
 
-    'google_account_email' => env('DOCUFLOW_GOOGLE_ACCOUNT', 'docuflow@stii.dost.gov.ph'),
+    'google_service_account_json' => env('DOCUFLOW_GOOGLE_SERVICE_ACCOUNT_JSON'),
+
+    'google_account_email' => env('DOCUFLOW_GOOGLE_ACCOUNT'),
 
     /*
     |--------------------------------------------------------------------------

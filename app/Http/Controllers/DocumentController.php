@@ -518,7 +518,9 @@ class DocumentController extends Controller
             return [
                 'id' => $attachment->id,
                 'kind' => 'link',
-                'name' => $attachment->link_url,
+                // Its title in Google, when it could be checked.
+                'name' => $attachment->file_name,
+                'not_shared' => $attachment->check_result === Attachment::CHECK_NOT_SHARED,
                 'url' => $attachment->link_url,
                 'embed_url' => $attachment->googlePreviewUrl(),
             ];
@@ -559,6 +561,11 @@ class DocumentController extends Controller
             'level' => $level,
             // A duplicate warning the submitter saw and submitted anyway.
             'duplicateWarning' => $document->duplicate_warning,
+            // Links of the version under review that could not be checked.
+            'linkChecks' => [
+                'notShared' => $open->version->attachments->where('check_result', Attachment::CHECK_NOT_SHARED)->count(),
+                'unreachable' => $open->version->attachments->where('check_result', Attachment::CHECK_GOOGLE_UNREACHABLE)->count(),
+            ],
             // Named in the Return confirmation.
             'submitterName' => $document->submitter->full_name,
             // Active Section Heads who may review it (Self-Review Restriction, one level each).

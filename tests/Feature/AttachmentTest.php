@@ -6,6 +6,8 @@ use App\Models\Attachment;
 use App\Models\AuditLog;
 use App\Models\Document;
 use App\Models\User;
+use App\Services\AttachmentService;
+use App\Services\GoogleDriveService;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -108,9 +110,9 @@ class AttachmentTest extends TestCase
             $attachments->pluck('link_url')->all(),
         );
         // The Google file ID is read from the link when checking for duplicates.
-        $this->assertSame(['doc-ID_1', 'slides-ID_2'], $attachments->map->duplicateKey()->all());
+        $this->assertSame([['doc-ID_1'], ['slides-ID_2']], $attachments->map->duplicateKeys()->all());
         $this->assertSame([Attachment::CHECK_CHECKED], $attachments->pluck('check_result')->unique()->values()->all());
-        $this->assertNull($attachments->first()->content_hash, 'no hash for a link until the Google Drive check');
+        $this->assertNull($attachments->first()->content_hash, 'no hash when Google Drive gave no content');
     }
 
     public function test_links_and_files_cannot_be_mixed(): void
@@ -138,7 +140,7 @@ class AttachmentTest extends TestCase
         $this->submit(['source_type' => 'link', 'links' => ['']])
             ->assertSessionHasErrors(['links.0' => 'Enter a link, or remove this row.']);
         $this->submit(['source_type' => 'link', 'links' => ['http://docs.google.com/document/d/a/edit']])
-            ->assertSessionHasErrors(['links.0' => 'Use a Google Docs, Sheets, or Slides link.']);
+            ->assertSessionHasErrors(['links.0' => AttachmentService::LINK_RULE_MESSAGE]);
         $this->submit(['source_type' => 'link', 'links' => ['https://docs.google.com.evil.example/d/a']])
             ->assertSessionHasErrors('links.0');
         $this->submit(['source_type' => 'link', 'links' => [
@@ -204,7 +206,7 @@ class AttachmentTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('document.source_type', 'link')
                 ->where('document.links', ['https://docs.google.com/document/d/v1/edit'])
-                ->where('googleAccountEmail', config('docuflow.google_account_email'))
+                ->where('googleAccountEmail', app(GoogleDriveService::class)->accountEmail())
                 ->where('attachmentLimits.maxLinks', 5));
 
         $this->actingAs($this->source)->post(route('documents.resubmit', $document), [

@@ -66,6 +66,15 @@ function NotPreviewable({ attachment, name }) {
     );
 }
 
+// Under every Google preview.
+function GooglePreviewNote() {
+    return (
+        <p className="shrink-0 border-t bg-background px-4 py-2 text-xs text-muted-foreground">
+            If Google asks you to request access, ask the submitter to share the file with you.
+        </p>
+    );
+}
+
 /**
  * Left-hand preview panel for one submission's links or files. With several
  * attachments, a tab strip picks which one to show. Google links embed via
@@ -145,14 +154,17 @@ export default function DocumentPreview({ attachments, title, viewing = null, on
             )}
 
             {canEmbed ? (
-                <div className="min-h-0 flex-1">
-                    <iframe
-                        key={selected.id}
-                        src={selected.embed_url}
-                        title={`Preview of ${title}: ${name}`}
-                        className="size-full bg-background"
-                    />
-                </div>
+                <>
+                    <div className="min-h-0 flex-1">
+                        <iframe
+                            key={selected.id}
+                            src={selected.embed_url}
+                            title={`Preview of ${title}: ${name}`}
+                            className="size-full bg-background"
+                        />
+                    </div>
+                    {selected.kind === 'link' && <GooglePreviewNote />}
+                </>
             ) : (
                 <div className="flex flex-1 items-center justify-center p-8">
                     <NotPreviewable attachment={selected} name={name} />
@@ -191,6 +203,7 @@ export default function DocumentPreview({ attachments, title, viewing = null, on
                             )}
                         </div>
                     </div>
+                    {selected.kind === 'link' && <GooglePreviewNote />}
                 </DialogContent>
             </Dialog>
         </Card>

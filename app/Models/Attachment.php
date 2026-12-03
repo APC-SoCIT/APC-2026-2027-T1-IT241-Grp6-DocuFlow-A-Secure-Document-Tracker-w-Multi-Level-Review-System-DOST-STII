@@ -63,29 +63,34 @@ class Attachment extends Model
     }
 
     /**
-     * The ID in a Google Workspace link: the part after /d/, or ?id= in an
-     * older Drive "open" link.
+     * The ID in a Google link: the part after /d/ in its path, or ?id= in a
+     * Drive "open" link.
      */
     public static function googleFileIdFrom(string $url): ?string
     {
-        return preg_match('#/d/([\w-]+)#', $url, $m) || preg_match('#[?&]id=([\w-]+)#', $url, $m)
-            ? $m[1]
-            : null;
+        if (preg_match('#/d/([\w-]+)#', (string) parse_url($url, PHP_URL_PATH), $m)) {
+            return $m[1];
+        }
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return is_string($query['id'] ?? null) && preg_match('#^[\w-]+$#', $query['id']) ? $query['id'] : null;
     }
 
     /**
-     * What the duplicate check compares: an uploaded file's SHA-256 hash, or
-     * the Google file ID in a link. Null when unknown.
+     * What the duplicate check compares: the SHA-256 hash of the content and,
+     * for a link, the Google file ID. A key that isn't known is left out.
      *
      * @param  array<string, mixed>|null  $row  An attachment row not saved yet; this attachment when null.
+     * @return list<string>
      */
-    public function duplicateKey(?array $row = null): ?string
+    public function duplicateKeys(?array $row = null): array
     {
         $row ??= $this->attributesToArray();
 
-        return ($row['kind'] ?? null) === self::KIND_LINK
-            ? self::googleFileIdFrom((string) ($row['link_url'] ?? ''))
-            : ($row['content_hash'] ?? null);
+        return array_values(array_filter([
+            $row['content_hash'] ?? null,
+            $row['kind'] === self::KIND_LINK ? self::googleFileIdFrom((string) $row['link_url']) : null,
+        ]));
     }
 
     /**
@@ -102,8 +107,8 @@ class Attachment extends Model
         }
 
         // drive.google.com/open?id=ID
-        if (preg_match('#^https?://drive\.google\.com/open\?(?:.*&)?id=([\w-]+)#', $url, $m)) {
-            return 'https://drive.google.com/file/d/'.$m[1].'/preview';
+        if (preg_match('#^https?://drive\.google\.com/open\?#', $url) && ($id = self::googleFileIdFrom($url))) {
+            return 'https://drive.google.com/file/d/'.$id.'/preview';
         }
 
         return null;

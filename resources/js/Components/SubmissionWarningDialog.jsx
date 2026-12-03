@@ -9,23 +9,26 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 /**
- * Submit a submission form. When the server finds a likely duplicate (or, on
- * resubmit, nothing changed), it sends the form back with a warning instead
- * of saving; the dialog then asks to "Submit Anyway" (the same form again,
- * confirmed) or "Go Back" (keep editing). The form keeps its data, files
- * included, the whole time.
+ * Submit a submission form. When the server can't read some links, finds a
+ * likely duplicate or (on resubmit) sees that nothing changed, it sends the
+ * form back with a warning instead of saving; the dialog then asks to go on
+ * (the same form again, confirmed) or "Go Back" (keep editing). Two warnings
+ * can follow each other. The form keeps its data, files included, the whole
+ * time.
  */
 export function useConfirmableSubmit(form, url) {
     const [warning, setWarning] = useState(null);
     const [open, setOpen] = useState(false);
+    // The warnings confirmed since "Submit" was clicked.
+    const confirmed = useRef({});
 
-    function send(confirmed) {
+    function send() {
         form.transform((values) => ({
             ...onlyChosenSource(values),
-            ...(confirmed ? { confirm_duplicate: 1 } : {}),
+            ...confirmed.current,
         }));
         form.post(url, {
             forceFormData: true,
@@ -44,21 +47,73 @@ export function useConfirmableSubmit(form, url) {
     return {
         submit(event) {
             event.preventDefault();
-            send(false);
+            confirmed.current = {};
+            send();
         },
         dialog: {
             warning,
             open,
             onOpenChange: setOpen,
-            onSubmitAnyway() {
+            onContinue() {
+                confirmed.current = {
+                    ...confirmed.current,
+                    [warning.kind === 'links' ? 'confirm_link_check' : 'confirm_duplicate']: 1,
+                };
                 setOpen(false);
-                send(true);
+                send();
             },
         },
     };
 }
 
+function LinkList({ links }) {
+    return (
+        <ul className="list-disc space-y-1 pl-5">
+            {links.map((link) => (
+                <li key={link} className="break-all">
+                    {link}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
 const WARNINGS = {
+    links: ({ not_shared: notShared, unreachable, account }) => ({
+        title:
+            notShared.length > 0
+                ? `DocuFlow can't read ${notShared.length} of your linked files`
+                : "DocuFlow couldn't reach Google Workspace to check your links",
+        description: (
+            <div className="space-y-3">
+                {notShared.length > 0 && (
+                    <>
+                        <p>
+                            Share each file with <strong className="break-words text-foreground">{account}</strong> as Viewer,
+                            then go back and submit again. If you continue, those files get no duplicate check and no AI
+                            feedback.
+                        </p>
+                        <LinkList links={notShared} />
+                    </>
+                )}
+                {unreachable.length > 0 && (
+                    <>
+                        {notShared.length > 0 && (
+                            <p className="font-medium text-foreground">
+                                DocuFlow couldn&apos;t reach Google Workspace to check your links
+                            </p>
+                        )}
+                        <p>
+                            You can go back and try again later, or continue without the duplicate check and AI feedback for
+                            the links.
+                        </p>
+                        <LinkList links={unreachable} />
+                    </>
+                )}
+            </div>
+        ),
+        action: 'Continue Anyway',
+    }),
     duplicate: (warning) => ({
         title: 'Possible duplicate',
         description: (
@@ -73,7 +128,7 @@ const WARNINGS = {
     }),
 };
 
-export default function SubmissionWarningDialog({ warning, open, onOpenChange, onSubmitAnyway }) {
+export default function SubmissionWarningDialog({ warning, open, onOpenChange, onContinue }) {
     const text = warning ? WARNINGS[warning.kind]?.(warning) : null;
 
     return (
@@ -81,11 +136,13 @@ export default function SubmissionWarningDialog({ warning, open, onOpenChange, o
             <AlertDialogContent>
                 <AlertDialogHeader>
                     <AlertDialogTitle>{text?.title}</AlertDialogTitle>
-                    <AlertDialogDescription>{text?.description}</AlertDialogDescription>
+                    <AlertDialogDescription asChild>
+                        <div>{text?.description}</div>
+                    </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
                     <AlertDialogCancel>Go Back</AlertDialogCancel>
-                    <AlertDialogAction onClick={onSubmitAnyway}>Submit Anyway</AlertDialogAction>
+                    <AlertDialogAction onClick={onContinue}>{text?.action ?? 'Submit Anyway'}</AlertDialogAction>
                 </AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>

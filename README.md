@@ -28,8 +28,7 @@ data model:
 | **UC-03.6 / 03.7** AI Settings | Pending Review, Knowledge Base and Configuration; reviewers can mark their remarks for AI knowledge review |
 
 Not included yet: the AI Assistant itself (AI Settings is ready for it, and
-"Turn On" says it cannot be reached), the Google Drive check for links, and
-Generate Report (PDF/Excel).
+"Turn On" says it cannot be reached) and Generate Report (PDF/Excel).
 
 ## Actors
 
@@ -46,8 +45,12 @@ Generate Report (PDF/Excel).
 - **Reference number** `CODE-YYYY-NNNNN`, from a counter per document type
   and year, given on the first submission and kept through every
   resubmission. A number is never given out twice.
-- **Links:** only Google Docs, Sheets and Slides links
-  (`https://docs.google.com/document|spreadsheets|presentation/d/...`).
+- **Links:** Google Docs, Sheets and Slides links
+  (`https://docs.google.com/document|spreadsheets|presentation/d/...`), and
+  Google Drive links (`https://drive.google.com/file/d/...` or `open?id=...`)
+  to a PDF, DOCX, XLSX or Google file of up to 10 MB. Each link is checked with
+  Google Drive when it is submitted: share the file with the DocuFlow account
+  as Viewer.
 - **First reviewer:** a Document Source's document starts at Level 1 with a
   chosen L1, an L1's at Level 2 with a chosen L2, an L2's at Level 3 with the
   Division Chief. A resubmission goes back to that first level and reviewer.

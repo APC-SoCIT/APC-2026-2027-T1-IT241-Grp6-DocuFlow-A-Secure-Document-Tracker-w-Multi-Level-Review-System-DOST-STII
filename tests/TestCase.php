@@ -2,19 +2,41 @@
 
 namespace Tests;
 
+use App\Models\Attachment;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Review;
 use App\Models\ReviewAssignment;
+use App\Services\GoogleDriveService;
+use App\Services\LinkCheck;
 use Database\Seeders\DocumentTypeSeeder;
 use Database\Seeders\RoleSeeder;
 use Database\Seeders\WorkingDaySettingSeeder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Http;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * No test may reach the internet. Every link is readable in Google Drive
+     * (without a content hash), except where a test says otherwise.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Http::preventStrayRequests();
+        $this->app->instance(GoogleDriveService::class, new class extends GoogleDriveService
+        {
+            public function check(string $url): LinkCheck
+            {
+                return new LinkCheck(Attachment::CHECK_CHECKED);
+            }
+        });
+    }
+
     /**
      * Every test database starts with the roles, the document types and
      * the working days, as a real install does.

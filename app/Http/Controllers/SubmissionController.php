@@ -12,6 +12,8 @@ use App\Services\AssignmentService;
 use App\Services\AttachmentService;
 use App\Services\DuplicateCheck;
 use App\Services\DuplicateCheckService;
+use App\Services\GoogleDriveService;
+use App\Services\LinkCheck;
 use App\Services\WorkflowService;
 use Closure;
 use Illuminate\Database\Eloquent\Collection;
@@ -48,6 +50,7 @@ class SubmissionController extends Controller
         private AttachmentService $attachments,
         private DuplicateCheckService $duplicates,
         private AssignmentService $assignments,
+        private GoogleDriveService $drive,
     ) {}
 
     /**
@@ -79,8 +82,13 @@ class SubmissionController extends Controller
 
         $validated = $this->validateSubmission($request, $submitter);
 
-        // A likely duplicate is only saved once the submitter confirms it.
-        $duplicates = $this->duplicateCheck($validated);
+        // Links that can't be read, or a likely duplicate, are only saved once
+        // the submitter confirms it.
+        $checks = $this->checkLinks($validated);
+        if ($warning = $this->linkWarning($request, $validated, $checks)) {
+            return redirect()->route('documents.create')->with('submissionWarning', $warning);
+        }
+        $duplicates = $this->duplicateCheck($validated, $checks);
         if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
             return redirect()->route('documents.create')->with('submissionWarning', $duplicates->warning());
         }
@@ -90,7 +98,7 @@ class SubmissionController extends Controller
             DocumentType::where('name', $validated['document_type'])->firstOrFail(),
             $validated['document_type_other'] ?? null,
             $validated['description'] ?? null,
-            $this->attachmentRowsFrom($validated),
+            $this->attachmentRowsFrom($validated, $checks),
             isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
             $duplicates,
         );
@@ -128,9 +136,13 @@ class SubmissionController extends Controller
 
         $validated = $this->validateResubmission($request, $document);
 
-        // Nothing changed, or a likely duplicate of another document: only
-        // saved once the submitter confirms it.
-        $duplicates = $this->duplicateCheck($validated, $document, $this->assignments->currentVersionOf($document)->attachments);
+        // Links that can't be read, nothing changed, or a likely duplicate of
+        // another document: only saved once the submitter confirms it.
+        $checks = $this->checkLinks($validated);
+        if ($warning = $this->linkWarning($request, $validated, $checks)) {
+            return redirect()->route('documents.resubmit.edit', $document)->with('submissionWarning', $warning);
+        }
+        $duplicates = $this->duplicateCheck($validated, $checks, $document, $this->assignments->currentVersionOf($document)->attachments);
         if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
             return redirect()->route('documents.resubmit.edit', $document)->with('submissionWarning', $duplicates->warning());
         }
@@ -140,7 +152,7 @@ class SubmissionController extends Controller
             $this->workflow->resubmit(
                 $document,
                 $request->user(),
-                $this->attachmentRowsFrom($validated),
+                $this->attachmentRowsFrom($validated, $checks),
                 $validated['change_note'],
                 isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
                 $duplicates,
@@ -260,17 +272,21 @@ class SubmissionController extends Controller
             && $current->isNotEmpty()
             && $current->every(fn (Attachment $a) => $a->kind === Attachment::KIND_FILE);
 
-        $back = fn (DuplicateCheck $duplicates) => redirect()
+        $back = fn (?array $warning) => redirect()
             ->route('documents.cancelled.edit', $document)
-            ->with('submissionWarning', $duplicates->warning());
+            ->with('submissionWarning', $warning);
 
         if ($document->cancelled_from === Document::CANCELLED_FROM_SUBMISSION) {
             $validated = $this->validateSubmission($request, $submitter, $keepingFiles);
+            $checks = $this->checkLinks($validated);
+            if ($warning = $this->linkWarning($request, $validated, $checks)) {
+                return $back($warning);
+            }
             $duplicates = $keepingFiles
                 ? $this->duplicates->checkKept($current, $document)
-                : $this->duplicateCheck($validated, $document);
+                : $this->duplicateCheck($validated, $checks, $document);
             if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
-                return $back($duplicates);
+                return $back($duplicates->warning());
             }
 
             $this->workflow->resendCancelledSubmission(
@@ -279,26 +295,30 @@ class SubmissionController extends Controller
                 DocumentType::where('name', $validated['document_type'])->firstOrFail(),
                 $validated['document_type_other'] ?? null,
                 $validated['description'] ?? null,
-                $keepingFiles ? null : $this->attachmentRowsFrom($validated),
+                $keepingFiles ? null : $this->attachmentRowsFrom($validated, $checks),
                 isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
                 $duplicates,
             );
             $done = 'submitted';
         } else {
             $validated = $this->validateResubmission($request, $document, $keepingFiles);
+            $checks = $this->checkLinks($validated);
+            if ($warning = $this->linkWarning($request, $validated, $checks)) {
+                return $back($warning);
+            }
             // "Nothing changed" compares with the submission before the cancelled one.
             $previous = $this->submissionBeforeTheCancelledOne($document);
             $duplicates = $keepingFiles
                 ? $this->duplicates->checkKept($current, $document, $previous)
-                : $this->duplicateCheck($validated, $document, $previous);
+                : $this->duplicateCheck($validated, $checks, $document, $previous);
             if ($duplicates->needsConfirmation() && ! $request->boolean('confirm_duplicate')) {
-                return $back($duplicates);
+                return $back($duplicates->warning());
             }
 
             $this->workflow->resendCancelledResubmission(
                 $document,
                 $submitter,
-                $keepingFiles ? null : $this->attachmentRowsFrom($validated),
+                $keepingFiles ? null : $this->attachmentRowsFrom($validated, $checks),
                 $validated['change_note'],
                 isset($validated['first_reviewer_id']) ? (int) $validated['first_reviewer_id'] : null,
                 $duplicates,
@@ -527,7 +547,7 @@ class SubmissionController extends Controller
     private function attachmentProps(): array
     {
         return [
-            'googleAccountEmail' => config('docuflow.google_account_email'),
+            'googleAccountEmail' => $this->drive->accountEmail(),
             'attachmentLimits' => [
                 'maxLinks' => AttachmentService::MAX_LINKS,
                 'maxFiles' => AttachmentService::MAX_FILES,
@@ -626,12 +646,13 @@ class SubmissionController extends Controller
      * Attachment rows for the validated links, or the stored uploads.
      *
      * @param  array<string, mixed>  $validated
+     * @param  array<int, LinkCheck>  $checks
      * @return list<array<string, mixed>>
      */
-    private function attachmentRowsFrom(array $validated): array
+    private function attachmentRowsFrom(array $validated, array $checks): array
     {
         return $validated['source_type'] === self::SOURCE_LINK
-            ? $this->attachments->linkRows($validated['links'])
+            ? $this->attachments->linkRows($validated['links'], $checks)
             : $this->attachments->storeUploads($validated['files']);
     }
 
@@ -640,9 +661,10 @@ class SubmissionController extends Controller
      * and, when $previous is given, for "nothing changed" since it.
      *
      * @param  array<string, mixed>  $validated
+     * @param  array<int, LinkCheck>  $checks
      * @param  Collection<int, Attachment>|null  $previous
      */
-    private function duplicateCheck(array $validated, ?Document $document = null, ?Collection $previous = null): DuplicateCheck
+    private function duplicateCheck(array $validated, array $checks, ?Document $document = null, ?Collection $previous = null): DuplicateCheck
     {
         return $this->duplicates->check(
             $validated['source_type'],
@@ -650,6 +672,74 @@ class SubmissionController extends Controller
             $validated['files'] ?? [],
             $document,
             $previous,
+            $checks,
         );
+    }
+
+    /**
+     * Check every submitted link with Google Drive. A link that can't be used
+     * is an error on its row. A Drive file link has to be read: without that
+     * nobody knows what kind of file it is.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<int, LinkCheck>
+     *
+     * @throws ValidationException
+     */
+    private function checkLinks(array $validated): array
+    {
+        if ($validated['source_type'] !== self::SOURCE_LINK) {
+            return [];
+        }
+
+        $checks = $this->drive->checkAll($validated['links']);
+
+        $errors = [];
+        foreach ($checks as $i => $check) {
+            $isDriveFile = AttachmentService::isDriveFileUrl($validated['links'][$i]);
+            $error = match (true) {
+                $check->error !== null => $check->error,
+                $isDriveFile && $check->result === Attachment::CHECK_NOT_SHARED => "Share this Drive file with {$this->drive->accountEmail()} as Viewer so DocuFlow can check its file type, or upload the file instead.",
+                $isDriveFile && $check->result === Attachment::CHECK_GOOGLE_UNREACHABLE => "DocuFlow couldn't reach Google Drive to check this file. Try again later, or upload the file instead.",
+                default => null,
+            };
+            if ($error !== null) {
+                $errors["links.{$i}"] = $error;
+            }
+        }
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $checks;
+    }
+
+    /**
+     * The warning about Docs, Sheets or Slides links that can't be read, or
+     * null when there is none or the submitter continues anyway.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  array<int, LinkCheck>  $checks
+     * @return array<string, mixed>|null
+     */
+    private function linkWarning(Request $request, array $validated, array $checks): ?array
+    {
+        $linksThatAre = fn (string $result) => array_values(array_intersect_key(
+            $validated['links'] ?? [],
+            array_filter($checks, fn (LinkCheck $check) => $check->result === $result),
+        ));
+        $notShared = $linksThatAre(Attachment::CHECK_NOT_SHARED);
+        $unreachable = $linksThatAre(Attachment::CHECK_GOOGLE_UNREACHABLE);
+
+        if (($notShared === [] && $unreachable === []) || $request->boolean('confirm_link_check')) {
+            return null;
+        }
+
+        return [
+            'kind' => 'links',
+            'not_shared' => $notShared,
+            'unreachable' => $unreachable,
+            'account' => $this->drive->accountEmail(),
+        ];
     }
 }

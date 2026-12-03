@@ -11,6 +11,7 @@ export function linkKindLabel(url) {
     if (/\/document\//.test(url)) return 'Google Docs';
     if (/\/spreadsheets\//.test(url)) return 'Google Sheets';
     if (/\/presentation\//.test(url)) return 'Google Slides';
+    if (/^https:\/\/drive\.google\.com\//.test(url)) return 'Google Drive file';
     return 'Google Workspace link';
 }
 
@@ -22,9 +23,10 @@ export function attachmentKind(attachment) {
     return FILE_KINDS[attachment.extension] ?? { label: 'Uploaded file', icon: FileIcon };
 }
 
-// Short name for lists and tabs: the file name, or "Google Docs 2" for the second link.
+// Short name for lists and tabs: the file name (a link's title in Google), or
+// "Google Docs 2" for the second link without one.
 export function attachmentName(attachment, attachments) {
-    if (attachment.kind !== 'link') return attachment.name;
+    if (attachment.kind !== 'link' || attachment.name) return attachment.name;
 
     const label = linkKindLabel(attachment.url);
     const sameKind = attachments.filter((a) => a.kind === 'link' && linkKindLabel(a.url) === label);

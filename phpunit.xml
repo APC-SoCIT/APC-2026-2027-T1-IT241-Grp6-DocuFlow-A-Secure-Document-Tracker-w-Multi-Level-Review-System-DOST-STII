@@ -40,6 +40,8 @@
         <env name="DOCUFLOW_L1_EMAIL" value=""/>
         <env name="DOCUFLOW_L2_EMAIL" value=""/>
         <env name="DOCUFLOW_L3_EMAIL" value=""/>
+        <env name="DOCUFLOW_GOOGLE_SERVICE_ACCOUNT_JSON" value=""/>
+        <env name="DOCUFLOW_GOOGLE_ACCOUNT" value=""/>
         <env name="DOCUFLOW_SEND_EMAILS" value="false"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>

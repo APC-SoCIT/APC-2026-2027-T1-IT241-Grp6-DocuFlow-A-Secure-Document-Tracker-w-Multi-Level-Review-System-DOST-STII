@@ -19,36 +19,65 @@ class AttachmentService
 
     public const MAX_FILE_KB = 10 * 1024; // 10 MB per file
 
-    public const ALLOWED_HOSTS = ['docs.google.com'];
+    public const ALLOWED_HOSTS = ['docs.google.com', 'drive.google.com'];
 
-    public const LINK_RULE_MESSAGE = 'Use a Google Docs, Sheets, or Slides link.';
+    public const LINK_RULE_MESSAGE = 'Use a Google Docs, Sheets, or Slides link, or a Google Drive link to a PDF, Word (DOCX), or Excel (XLSX) file.';
 
     /**
-     * A Google Docs, Sheets or Slides link: https://docs.google.com/
-     * document|spreadsheets|presentation/d/{id}... Nothing else (no Drive
-     * files, Forms or folders).
+     * A Google Docs, Sheets or Slides link (https://docs.google.com/
+     * document|spreadsheets|presentation/d/{id}...) or a Google Drive file
+     * link. Nothing else (no Forms or folders).
      */
     public static function isGoogleWorkspaceUrl(string $url): bool
     {
-        return parse_url($url, PHP_URL_SCHEME) === 'https'
-            && in_array(parse_url($url, PHP_URL_HOST), self::ALLOWED_HOSTS, true)
-            && preg_match('#^/(document|spreadsheets|presentation)/d/[\w-]+#', (string) parse_url($url, PHP_URL_PATH)) === 1;
+        return self::isDriveFileUrl($url)
+            || (self::hasHost($url, 'docs.google.com')
+                && preg_match('#^/(document|spreadsheets|presentation)/d/[\w-]+#', (string) parse_url($url, PHP_URL_PATH)) === 1);
     }
 
     /**
-     * Attachment rows for links. The link format was checked, so they are
-     * "Checked"; the Google Drive sharing check comes later.
+     * A Google Drive file link: https://drive.google.com/file/d/{id}... or
+     * https://drive.google.com/open?id={id}. Its address doesn't tell what
+     * kind of file it is.
+     */
+    public static function isDriveFileUrl(string $url): bool
+    {
+        if (! self::hasHost($url, 'drive.google.com')) {
+            return false;
+        }
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+        $path = (string) parse_url($url, PHP_URL_PATH);
+
+        return preg_match('#^/file/d/[\w-]+#', $path) === 1
+            || ($path === '/open' && is_string($query['id'] ?? null) && preg_match('#^[\w-]+$#', $query['id']) === 1);
+    }
+
+    private static function hasHost(string $url, string $host): bool
+    {
+        return in_array($host, self::ALLOWED_HOSTS, true)
+            && parse_url($url, PHP_URL_SCHEME) === 'https'
+            && parse_url($url, PHP_URL_HOST) === $host;
+    }
+
+    /**
+     * Attachment rows for links, with what Google Drive said about each.
      *
-     * @param  list<string>  $links
+     * @param  array<int, string>  $links
+     * @param  array<int, LinkCheck>  $checks  With the same keys. Without one (demo links), the link is "Checked".
      * @return list<array<string, mixed>>
      */
-    public function linkRows(array $links): array
+    public function linkRows(array $links, array $checks = []): array
     {
-        return array_map(fn (string $url) => [
-            'kind' => Attachment::KIND_LINK,
-            'link_url' => trim($url),
-            'check_result' => Attachment::CHECK_CHECKED,
-        ], array_values($links));
+        $rows = [];
+        foreach ($links as $i => $url) {
+            $rows[] = [
+                'kind' => Attachment::KIND_LINK,
+                'link_url' => trim($url),
+                ...($checks[$i] ?? new LinkCheck(Attachment::CHECK_CHECKED))->row(),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
