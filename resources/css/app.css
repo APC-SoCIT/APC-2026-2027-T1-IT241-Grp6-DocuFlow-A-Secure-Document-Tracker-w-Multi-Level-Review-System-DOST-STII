@@ -160,23 +160,22 @@
   --status-cancelled: #404040;
   --status-cancelled-bg: #ebebeb;
 
-  /* DOST blue: the main (default) button, and the light cyan tint on the
-     login page. */
+  /* DOST blue: the main (default) button, and the light cyan tint for hovered
+     sidebar items and the login page. */
   --brand: #007db0;
   --brand-tint: #e6f7fd;
   --primary: var(--brand);
   --primary-foreground: #ffffff;
 
-  /* DOST blue sidebar. All its text and icons are pure white (see-through
-     white is too faint on this blue); the active item is white with blue. */
-  --sidebar: var(--brand);
-  --sidebar-foreground: #ffffff;
-  --sidebar-primary: #ffffff;
-  --sidebar-primary-foreground: var(--brand);
-  --sidebar-accent: rgb(255 255 255 / 12%);
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgb(255 255 255 / 15%);
-  --sidebar-ring: #ffffff;
+  /* White sidebar: DOST blue only on the active item and the initials. */
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--brand);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--brand-tint);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--brand);
 
   /* Toasts: success (green), info (neutral, DOST blue icon), error (soft red). */
   --toast-success: #1f5a3f;
@@ -230,9 +229,4 @@
   --color-action-approve: var(--action-approve);
   --color-action-approve-hover: var(--action-approve-hover);
   --color-action-return: var(--action-return);
-}
-
-/* The phone sidebar is a sheet: no gray line on the edge of the blue. */
-[data-slot='sidebar'][data-mobile='true'] {
-  border-color: transparent;
 }
