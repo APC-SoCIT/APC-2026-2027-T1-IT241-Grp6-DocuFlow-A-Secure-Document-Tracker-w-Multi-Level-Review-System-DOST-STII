@@ -88,7 +88,7 @@ class AccountStatusChangeTest extends TestCase
         $this->disable($this->l1)->assertSessionHasErrors(['replacement_id' => 'Choose who takes the waiting documents.']);
         $this->disable($this->l1, ['replacement_id' => $this->l1b->id])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l1->full_name}'s account was disabled. 2 documents moved.");
+            ->assertSessionHas('info', "{$this->l1->full_name}'s account was disabled\n2 documents moved.");
 
         $this->assertSame(User::STATUS_DISABLED, $this->l1->fresh()->status);
         foreach ([$a, $b] as $document) {
@@ -107,7 +107,7 @@ class AccountStatusChangeTest extends TestCase
         $this->l1b->update(['status' => User::STATUS_DISABLED]);
 
         $this->disable($this->l1)->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l1->full_name}'s account was disabled. 1 returned to its submitter.");
+            ->assertSessionHas('info', "{$this->l1->full_name}'s account was disabled\n1 returned to its submitter.");
 
         $this->assertSame(Document::STATUS_RETURNED, $document->fresh()->status);
         $this->assertSame(ReviewerTransferService::NO_LONGER_AVAILABLE, $document->fresh()->latestReturnSummary()['remarks']);
@@ -159,7 +159,7 @@ class AccountStatusChangeTest extends TestCase
         $this->disable($this->l1, ['replacement_id' => $this->l1b->id]);
 
         $this->actingAs($this->admin)->post(route('users.reactivate', $this->l1))
-            ->assertSessionHas('success', "{$this->l1->full_name}'s account was reactivated.");
+            ->assertSessionHas('success', "{$this->l1->full_name}'s account was reactivated");
 
         $l1 = $this->l1->fresh();
         $this->assertTrue($l1->isActive());
@@ -191,7 +191,7 @@ class AccountStatusChangeTest extends TestCase
         $earlier->review()->create(['decision' => Review::DECISION_FORWARDED, 'official_remarks' => 'Seen.', 'decided_at' => now()]);
 
         $this->actingAs($this->admin)->post(route('users.reactivate', $this->l3))
-            ->assertSessionHas('success', "{$this->l3->full_name}'s account was reactivated. 1 document moved, 1 returned to its submitter.");
+            ->assertSessionHas('success', "{$this->l3->full_name}'s account was reactivated\n1 document moved, 1 returned to its submitter.");
 
         $this->assertSame($this->l3->id, User::activeDivisionChief()->id);
         $this->assertSame(User::STATUS_DISABLED, $maria->fresh()->status);

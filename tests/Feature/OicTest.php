@@ -76,7 +76,7 @@ class OicTest extends TestCase
 
         $this->assignOic($this->l1, $this->l1b)
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l1b->full_name} is now the OIC for {$this->l1->full_name}. 1 document moved.");
+            ->assertSessionHas('success', "{$this->l1b->full_name} is now the OIC for {$this->l1->full_name}\n1 document moved.");
 
         $period = OicPeriod::sole();
         $this->assertSame([$this->l1->id, $this->l1b->id, null], [$period->absent_reviewer_id, $period->oic_id, $period->end_date]);
@@ -117,7 +117,7 @@ class OicTest extends TestCase
         $this->actingAs($this->l1b)->post(route('reviews.store', $decided), ['action' => 'forward', 'remarks' => 'OK', 'l2_reviewer_id' => $this->l2->id]);
 
         $this->actingAs($this->admin)->post(route('users.oic.end', $this->l1))
-            ->assertSessionHas('success', "The OIC period for {$this->l1->full_name} ended. 1 document moved.");
+            ->assertSessionHas('info', "The OIC period for {$this->l1->full_name} ended\n1 document moved.");
 
         $this->assertNotNull(OicPeriod::sole()->end_date);
         $this->assertSame([$this->l1->id, null], [$left->fresh()->openAssignment->reviewer_id, $left->fresh()->openAssignment->covered_reviewer_id]);
@@ -145,7 +145,7 @@ class OicTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->where('users', fn ($users) => collect(collect($users)->firstWhere('id', $this->l3->id)['oic_options'])->firstWhere('id', $this->l2->id)['stay'] === 1));
 
         $this->assignOic($this->l3, $this->l2)
-            ->assertSessionHas('success', "{$this->l2->full_name} is now the OIC for {$this->l3->full_name}. 1 document moved.");
+            ->assertSessionHas('success', "{$this->l2->full_name} is now the OIC for {$this->l3->full_name}\n1 document moved.");
 
         $this->assertSame($this->l3->id, $document->fresh()->openAssignment->reviewer_id, 'stays: not a system return');
         $this->assertSame(Document::STATUS_PENDING_L3, $document->fresh()->status);

@@ -72,7 +72,7 @@ class RoleChangeTest extends TestCase
         $this->change($this->l1, Role::SECTION_HEAD)->assertSessionHasErrors(['replacement_id' => 'Choose who takes the waiting documents.']);
         $this->change($this->l1, Role::SECTION_HEAD, ['replacement_id' => $this->l1b->id])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l1->full_name} is now Section Head (L2). 3 documents moved.");
+            ->assertSessionHas('success', "{$this->l1->full_name} is now Section Head (L2)\n3 documents moved.");
 
         $this->assertTrue($this->l1->fresh()->hasRole(Role::SECTION_HEAD));
         foreach ($documents as $document) {
@@ -95,7 +95,7 @@ class RoleChangeTest extends TestCase
 
         $this->change($this->l1, Role::SECTION_HEAD)
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l1->full_name} is now Section Head (L2). 1 returned to its submitter.");
+            ->assertSessionHas('success', "{$this->l1->full_name} is now Section Head (L2)\n1 returned to its submitter.");
 
         $this->assertSame(Document::STATUS_RETURNED, $document->fresh()->status);
         $this->assertSame(ReviewerTransferService::NO_LONGER_AVAILABLE, $document->fresh()->latestReturnSummary()['remarks']);
@@ -113,7 +113,7 @@ class RoleChangeTest extends TestCase
 
         $this->change($this->l2, Role::DIVISION_CHIEF)
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', "{$this->l2->full_name} is now Division Chief (L3). 1 document waiting for Level 3 review moved to them, and 1 returned to their submitters.");
+            ->assertSessionHas('success', "{$this->l2->full_name} is now Division Chief (L3)\n1 document waiting for Level 3 review moved to them, and 1 returned to their submitters.");
 
         $this->assertSame($this->l2->id, User::activeDivisionChief()->id);
         $this->assertSame(User::STATUS_DISABLED, $this->l3->fresh()->status);

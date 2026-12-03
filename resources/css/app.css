@@ -160,12 +160,31 @@
   --status-cancelled: #404040;
   --status-cancelled-bg: #ebebeb;
 
-  /* DOST blue: the main (default) button, and the light cyan tint for the
-     active sidebar item and hovered table rows. */
+  /* DOST blue: the main (default) button, and the light cyan tint on the
+     login page. */
   --brand: #007db0;
   --brand-tint: #e6f7fd;
   --primary: var(--brand);
   --primary-foreground: #ffffff;
+
+  /* DOST blue sidebar. All its text and icons are pure white (see-through
+     white is too faint on this blue); the active item is white with blue. */
+  --sidebar: var(--brand);
+  --sidebar-foreground: #ffffff;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: var(--brand);
+  --sidebar-accent: rgb(255 255 255 / 12%);
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 15%);
+  --sidebar-ring: #ffffff;
+
+  /* Toasts: success (green), info (neutral, DOST blue icon), error (soft red). */
+  --toast-success: #1f5a3f;
+  --toast-success-bg: #eaf6ef;
+  --toast-success-border: #b7dfc6;
+  --toast-error: #8a2f20;
+  --toast-error-bg: #fbe4df;
+  --toast-error-border: #f1c2b8;
 
   /* Login page: official DOST cyan (decoration only, never text),
      the deeper blue at the bottom of the brand panel, the agency line, the
@@ -197,6 +216,12 @@
   --color-brand-tint: var(--brand-tint);
   --color-brand-cyan: var(--brand-cyan);
   --color-brand-deep: var(--brand-deep);
+  --color-toast-success: var(--toast-success);
+  --color-toast-success-bg: var(--toast-success-bg);
+  --color-toast-success-border: var(--toast-success-border);
+  --color-toast-error: var(--toast-error);
+  --color-toast-error-bg: var(--toast-error-bg);
+  --color-toast-error-border: var(--toast-error-border);
   --color-login-agency: var(--login-agency);
   --color-login-input: var(--login-input);
   --color-login-muted: var(--login-muted);
@@ -205,4 +230,9 @@
   --color-action-approve: var(--action-approve);
   --color-action-approve-hover: var(--action-approve-hover);
   --color-action-return: var(--action-return);
+}
+
+/* The phone sidebar is a sheet: no gray line on the edge of the blue. */
+[data-slot='sidebar'][data-mobile='true'] {
+  border-color: transparent;
 }

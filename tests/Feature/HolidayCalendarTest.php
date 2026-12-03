@@ -92,7 +92,7 @@ class HolidayCalendarTest extends TestCase
 
         $this->add(['holiday_date' => '2026-10-07', 'name' => 'Typhoon', 'type' => Holiday::TYPE_WORK_SUSPENSION])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Typhoon was added.');
+            ->assertSessionHas('success', 'Typhoon was added');
 
         $this->assertSame(2, $this->tatOf($document));
         $holiday = Holiday::where('holiday_date', '2026-10-07')->sole();
@@ -137,7 +137,7 @@ class HolidayCalendarTest extends TestCase
         $this->actingAs($this->admin)->get(route('holiday-calendar.index'))
             ->assertInertia(fn (AssertableInertia $page) => $page->where('holidays', fn ($rows) => collect($rows)->firstWhere('date', '2026-10-10')['last_changed_by'] === $this->admin->full_name));
 
-        $this->actingAs($this->admin)->delete(route('holiday-calendar.destroy', $holiday))->assertSessionHas('success', 'Moved holiday was removed.');
+        $this->actingAs($this->admin)->delete(route('holiday-calendar.destroy', $holiday))->assertSessionHas('info', 'Moved holiday was removed');
         $this->assertNull($holiday->fresh());
         $this->assertSame('Moved holiday', AuditLog::where('action', AuditLog::HOLIDAY_REMOVED)->sole()->old_values['name']);
     }
@@ -152,7 +152,7 @@ class HolidayCalendarTest extends TestCase
         // Friday counts from tomorrow (Saturday 10 October) on.
         $this->actingAs($this->admin)->post(route('working-days.update'), ['days' => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday']])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'The working days are now Monday to Friday, from October 10, 2026.');
+            ->assertSessionHas('success', 'The working days are now Monday to Friday, from October 10, 2026');
 
         $this->assertSame(3, $this->tatOf($document), 'today (a Friday) still does not count');
         $setting = WorkingDaySetting::latest('id')->first();

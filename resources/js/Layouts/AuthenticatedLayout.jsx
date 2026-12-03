@@ -1,6 +1,5 @@
 import GlobalSearch from '@/Components/GlobalSearch';
 import NotificationsBell from '@/Components/NotificationsBell';
-import { Alert, AlertDescription } from '@/Components/ui/alert';
 import {
     AlertDialog,
     AlertDialogAction,
@@ -51,7 +50,6 @@ import {
     FilesIcon,
     FolderOpenIcon,
     LogOutIcon,
-    OctagonXIcon,
     PanelLeftCloseIcon,
     PanelLeftOpenIcon,
     ScrollTextIcon,
@@ -79,6 +77,9 @@ const NAV_ITEMS = {
     'ai-settings.index': { label: 'AI Settings', icon: SettingsIcon },
 };
 
+// The kinds of flash messages the server sends, each with its own toast style.
+const FLASH_TYPES = ['success', 'info', 'error'];
+
 function readSidebarExpanded() {
     try {
         return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
@@ -101,7 +102,7 @@ function AppSidebar({ user, navigation }) {
     const [confirmingLogOut, setConfirmingLogOut] = useState(false);
 
     return (
-        <Sidebar collapsible="icon">
+        <Sidebar collapsible="icon" className="border-r-0!">
             <SidebarHeader className="h-14 justify-center border-b border-sidebar-border">
                 <SidebarMenu>
                     <SidebarMenuItem>
@@ -110,10 +111,11 @@ function AppSidebar({ user, navigation }) {
                             className="h-10 p-1 hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:p-0!"
                         >
                             <Link href={route('dashboard')}>
+                                {/* A white tile keeps the logo's black parts visible on the blue. */}
                                 <img
                                     src="/images/stii-logo.svg"
                                     alt="DOST-STII logo"
-                                    className="size-8 shrink-0 object-contain"
+                                    className="size-8 shrink-0 rounded-md bg-white object-contain p-1"
                                 />
                                 <span className="font-heading text-[15px] font-semibold tracking-tight">DocuFlow</span>
                             </Link>
@@ -137,7 +139,7 @@ function AppSidebar({ user, navigation }) {
                                                 asChild
                                                 isActive={route().current(name)}
                                                 tooltip={label}
-                                                className="h-9 text-[13px] text-sidebar-foreground/80 data-active:bg-brand-tint data-active:text-brand data-active:hover:bg-brand-tint data-active:hover:text-brand"
+                                                className="h-9 text-[13px] data-active:bg-sidebar-primary data-active:text-sidebar-primary-foreground data-active:hover:bg-sidebar-primary data-active:hover:text-sidebar-primary-foreground data-active:active:bg-sidebar-primary data-active:active:text-sidebar-primary-foreground"
                                             >
                                                 <Link href={route(name)}>
                                                     <Icon aria-hidden="true" />
@@ -162,26 +164,25 @@ function AppSidebar({ user, navigation }) {
                                     tooltip={`${user.name} · ${user.role_label}`}
                                     className="h-11 data-[state=open]:bg-sidebar-accent"
                                 >
-                                    <Avatar className="size-7 rounded-md">
+                                    <Avatar className="size-7">
                                         {user.profile_photo_url && (
                                             <AvatarImage
                                                 src={user.profile_photo_url}
                                                 alt=""
-                                                className="rounded-md"
                                                 referrerPolicy="no-referrer"
                                             />
                                         )}
-                                        <AvatarFallback className="rounded-md bg-sidebar-accent text-[11px] font-medium">
+                                        <AvatarFallback className="bg-sidebar-primary text-[11px] font-medium text-sidebar-primary-foreground">
                                             {initials(user.name)}
                                         </AvatarFallback>
                                     </Avatar>
                                     <div className="grid flex-1 text-left leading-tight">
                                         <span className="truncate text-[13px] font-medium">{user.name}</span>
-                                        <span className="truncate text-[11px] text-muted-foreground">
+                                        <span className="truncate text-[11px]">
                                             {user.role_label}
                                         </span>
                                     </div>
-                                    <ChevronsUpDownIcon className="ml-auto text-muted-foreground" aria-hidden="true" />
+                                    <ChevronsUpDownIcon className="ml-auto" aria-hidden="true" />
                                 </SidebarMenuButton>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent
@@ -253,7 +254,7 @@ function AppSidebar({ user, navigation }) {
                                 onClick={toggleSidebar}
                                 aria-expanded={open}
                                 tooltip="Expand sidebar"
-                                className="h-8 text-[13px] text-muted-foreground"
+                                className="h-8 text-[13px]"
                             >
                                 {open ? (
                                     <PanelLeftCloseIcon aria-hidden="true" />
@@ -277,8 +278,8 @@ function AppSidebar({ user, navigation }) {
  * header: the Back button and the page's actions on top, the title below
  * (pages without Back show their actions on the title row instead).
  * Both bars stay fixed while the page scrolls; their combined height is
- * published as the CSS variable --header-offset for sticky page content. Flash messages: success as a toast, blocked
- * actions as an alert above the page.
+ * published as the CSS variable --header-offset for sticky page content.
+ * Flash messages (success, info, error) are shown as toasts.
  *
  * back: { fallback: url } — goes to the previous page in the app, or to
  * `fallback` when there is none.
@@ -314,10 +315,13 @@ export default function AuthenticatedLayout({ title, description, actions, back,
     }, [expanded]);
 
     useEffect(() => {
-        if (flash.success) {
-            toast.success(flash.success, { duration: 6000 });
-        }
-    }, [flash.success]);
+        FLASH_TYPES.forEach((type) => {
+            if (!flash[type]) return;
+            // The first line is the title, the rest goes under it.
+            const [title, ...details] = flash[type].split('\n');
+            toast[type](title, { description: details.join(' ') || undefined });
+        });
+    }, [flash]);
 
     return (
         <TooltipProvider delayDuration={300}>
@@ -374,18 +378,11 @@ export default function AuthenticatedLayout({ title, description, actions, back,
                     </header>
 
                     <div className={cn('mx-auto w-full max-w-[1600px] flex-1 px-4 pt-5 pb-10 md:px-6', className)}>
-                        {flash.error && (
-                            <Alert variant="destructive" className="mb-5">
-                                <OctagonXIcon aria-hidden="true" />
-                                <AlertDescription className="text-destructive">{flash.error}</AlertDescription>
-                            </Alert>
-                        )}
-
                         {children}
                     </div>
                 </SidebarInset>
 
-                <Toaster position="top-right" />
+                <Toaster position="bottom-right" duration={5000} visibleToasts={4} closeButton expand />
             </SidebarProvider>
         </TooltipProvider>
     );

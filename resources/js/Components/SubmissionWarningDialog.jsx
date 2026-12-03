@@ -12,14 +12,17 @@ import {
 import { useRef, useState } from 'react';
 
 /**
- * Submit a submission form. When the server can't read some links, finds a
+ * Submit a submission form. The submitter confirms first (nothing is sent
+ * before that); a form with empty required fields (`incomplete`) can't be
+ * saved, so it goes straight to the server for its field errors. When the server can't read some links, finds a
  * likely duplicate or (on resubmit) sees that nothing changed, it sends the
  * form back with a warning instead of saving; the dialog then asks to go on
  * (the same form again, confirmed) or "Go Back" (keep editing). Two warnings
  * can follow each other. The form keeps its data, files included, the whole
  * time.
  */
-export function useConfirmableSubmit(form, url) {
+export function useConfirmableSubmit(form, url, incomplete) {
+    const [confirming, setConfirming] = useState(false);
     const [warning, setWarning] = useState(null);
     const [open, setOpen] = useState(false);
     // The warnings confirmed since "Submit" was clicked.
@@ -47,8 +50,21 @@ export function useConfirmableSubmit(form, url) {
     return {
         submit(event) {
             event.preventDefault();
+            if (form.processing) return;
             confirmed.current = {};
-            send();
+            if (incomplete) {
+                send();
+            } else {
+                setConfirming(true);
+            }
+        },
+        confirmDialog: {
+            open: confirming,
+            onOpenChange: setConfirming,
+            onConfirm() {
+                setConfirming(false);
+                send();
+            },
         },
         dialog: {
             warning,

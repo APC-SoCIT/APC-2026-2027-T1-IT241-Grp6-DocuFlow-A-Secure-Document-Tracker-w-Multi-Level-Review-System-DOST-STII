@@ -105,7 +105,7 @@ class SubmissionController extends Controller
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} submitted. Status: {$document->status}.",
+            $this->sentMessage($document, 'submitted'),
         );
     }
 
@@ -163,7 +163,7 @@ class SubmissionController extends Controller
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} resubmitted. Status: {$document->status}.",
+            $this->sentMessage($document, 'resubmitted'),
         );
     }
 
@@ -183,8 +183,8 @@ class SubmissionController extends Controller
         }
 
         return redirect()->route('documents.cancelled.edit', $document)->with(
-            'success',
-            "Submission of {$document->reference_number} cancelled. Make your corrections and submit it again.",
+            'info',
+            "Submission of {$document->reference_number} cancelled\nMake your corrections and submit it again.",
         );
     }
 
@@ -200,7 +200,7 @@ class SubmissionController extends Controller
             $this->deny($blocked);
         }
 
-        return redirect()->route('documents.show', $document)->with('success', 'The current reviewer was notified.');
+        return redirect()->route('documents.show', $document)->with('success', 'The current reviewer was notified');
     }
 
     /**
@@ -328,8 +328,19 @@ class SubmissionController extends Controller
 
         return redirect()->route('documents.show', $document)->with(
             'success',
-            "Document {$document->reference_number} {$done}. Status: {$document->status}.",
+            $this->sentMessage($document, $done),
         );
+    }
+
+    /**
+     * After a submission or resubmission: the reference number, then the
+     * status and who it was assigned to.
+     */
+    private function sentMessage(Document $document, string $done): string
+    {
+        $reviewer = $this->assignments->openAssignmentOf($document)?->reviewer;
+
+        return "{$document->reference_number} {$done}\n".implode(' · ', array_filter([$document->status, $reviewer?->full_name]));
     }
 
     private function authorizeResubmission(Request $request, Document $document): void
@@ -456,6 +467,7 @@ class SubmissionController extends Controller
         return [
             'id' => $document->id,
             'reference_number' => $document->reference_number,
+            'document_type' => $document->typeLabel(),
             'source_type' => $this->sourceTypeOf($latest),
             'links' => $latest->where('kind', Attachment::KIND_LINK)->pluck('link_url')->values(),
         ];

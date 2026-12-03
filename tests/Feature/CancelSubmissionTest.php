@@ -84,7 +84,7 @@ class CancelSubmissionTest extends TestCase
         $notificationsBefore = Notification::count();
         $this->cancel($document)
             ->assertRedirect(route('documents.cancelled.edit', $document))
-            ->assertSessionHas('success');
+            ->assertSessionHas('info', "Submission of {$document->reference_number} cancelled\nMake your corrections and submit it again.");
 
         $document->refresh();
         $this->assertSame(Document::STATUS_CANCELLED, $document->status);

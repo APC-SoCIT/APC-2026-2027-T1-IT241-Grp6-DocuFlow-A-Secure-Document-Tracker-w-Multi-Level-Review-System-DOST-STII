@@ -76,7 +76,7 @@ class HolidayCalendarController extends Controller
         $validated = $this->validated($request);
         $holiday = $this->holidays->add($request->user(), $validated['holiday_date'], $validated['name'], $validated['type']);
 
-        return $this->back($holiday, "{$holiday->name} was added.");
+        return $this->back($holiday, "{$holiday->name} was added");
     }
 
     public function update(Request $request, Holiday $holiday): RedirectResponse
@@ -84,14 +84,14 @@ class HolidayCalendarController extends Controller
         $validated = $this->validated($request);
         $this->holidays->edit($request->user(), $holiday, $validated['holiday_date'], $validated['name'], $validated['type']);
 
-        return $this->back($holiday, "{$holiday->name} was updated.");
+        return $this->back($holiday, "{$holiday->name} was updated");
     }
 
     public function destroy(Request $request, Holiday $holiday): RedirectResponse
     {
         $this->holidays->remove($request->user(), $holiday);
 
-        return $this->back($holiday, "{$holiday->name} was removed.");
+        return $this->back($holiday, "{$holiday->name} was removed", 'info');
     }
 
     /**
@@ -110,7 +110,7 @@ class HolidayCalendarController extends Controller
         $setting = $this->holidays->changeWorkingDays($request->user(), $validated['days']);
 
         return redirect()->route('holiday-calendar.index')->with('success',
-            'The working days are now '.HolidayService::describeDays($validated['days']).', from '.Carbon::parse($setting->effective_from)->format('F j, Y').'.');
+            'The working days are now '.HolidayService::describeDays($validated['days']).', from '.Carbon::parse($setting->effective_from)->format('F j, Y'));
     }
 
     /**
@@ -129,9 +129,9 @@ class HolidayCalendarController extends Controller
         ]);
     }
 
-    private function back(Holiday $holiday, string $message): RedirectResponse
+    private function back(Holiday $holiday, string $message, string $type = 'success'): RedirectResponse
     {
         return redirect()->route('holiday-calendar.index', ['year' => substr((string) $holiday->holiday_date, 0, 4)])
-            ->with('success', $message);
+            ->with($type, $message);
     }
 }

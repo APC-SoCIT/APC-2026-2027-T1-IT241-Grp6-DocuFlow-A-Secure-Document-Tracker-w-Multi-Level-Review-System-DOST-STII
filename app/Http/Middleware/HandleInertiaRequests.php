@@ -37,8 +37,10 @@ class HandleInertiaRequests extends Middleware
             ],
             // The sidebar's sections for this role (route names, in order).
             'navigation' => fn () => $request->user()?->navigation() ?? [],
+            // Shown as a toast: the first line is bold, the rest is smaller.
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
+                'info' => fn () => $request->session()->get('info'),
                 'error' => fn () => $request->session()->get('error'),
                 // A duplicate or "nothing changed" warning the submit and
                 // resubmit forms ask the submitter to confirm.

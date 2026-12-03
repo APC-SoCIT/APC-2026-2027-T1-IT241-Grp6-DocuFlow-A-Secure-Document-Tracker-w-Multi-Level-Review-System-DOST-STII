@@ -95,7 +95,7 @@ class UserAccountsTest extends TestCase
     {
         $this->add(['role' => Role::IMMEDIATE_SUPERVISOR])
             ->assertRedirect(route('users.index'))
-            ->assertSessionHas('success', 'Account added. New Person can now sign in with Google using new.person@dost.gov.ph.');
+            ->assertSessionHas('success', "Account added\nNew Person can now sign in with Google using new.person@dost.gov.ph.");
 
         $user = User::where('email', 'new.person@dost.gov.ph')->sole();
         $this->assertSame([User::STATUS_ACTIVE, Role::IMMEDIATE_SUPERVISOR, null, null], [$user->status, $user->roleName(), $user->password, $user->last_login_at]);
@@ -133,7 +133,7 @@ class UserAccountsTest extends TestCase
     {
         $this->actingAs($this->admin)->put(route('users.update', $this->l1), ['email' => 'sofia.padua@dost.gov.ph', 'full_name' => 'Sofia P. Padua'])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Account updated.');
+            ->assertSessionHas('success', 'Account updated');
         $row = AuditLog::where('action', AuditLog::ACCOUNT_EDITED)->sole();
         $this->assertEquals(['email' => 'l1@docuflow.test', 'full_name' => 'Sofia Padua'], $row->old_values);
         $this->assertEquals(['email' => 'sofia.padua@dost.gov.ph', 'full_name' => 'Sofia P. Padua'], $row->new_values);
@@ -183,7 +183,7 @@ class UserAccountsTest extends TestCase
 
         $this->add(['role' => Role::DIVISION_CHIEF, 'full_name' => 'Maria Santos', 'email' => 'maria.santos@dost.gov.ph', 'confirm_replace' => true])
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Account added. Maria Santos can now sign in with Google using maria.santos@dost.gov.ph. Maria Santos is now the Division Chief (L3): 3 documents waiting for Level 3 review moved to them.');
+            ->assertSessionHas('success', "Account added\nMaria Santos can now sign in with Google using maria.santos@dost.gov.ph. Maria Santos is now the Division Chief (L3): 3 documents waiting for Level 3 review moved to them.");
 
         $new = User::where('email', 'maria.santos@dost.gov.ph')->sole();
         $this->assertSame($new->id, User::activeDivisionChief()->id);

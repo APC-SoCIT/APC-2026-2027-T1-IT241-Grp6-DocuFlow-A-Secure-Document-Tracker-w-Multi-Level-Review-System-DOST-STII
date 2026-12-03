@@ -176,7 +176,7 @@ class AiFeedbackTest extends TestCase
 
     private function assertCancelledAndCorrected(Document $document, array $data): void
     {
-        $this->actingAs($this->source)->post(route('documents.cancel', $document), ['reason' => 'Wrong file'])->assertSessionHas('success');
+        $this->actingAs($this->source)->post(route('documents.cancel', $document), ['reason' => 'Wrong file'])->assertSessionHas('info');
         $this->actingAs($this->source)->post(route('documents.cancelled.update', $document), $data)
             ->assertSessionHasNoErrors()->assertSessionHas('success');
     }

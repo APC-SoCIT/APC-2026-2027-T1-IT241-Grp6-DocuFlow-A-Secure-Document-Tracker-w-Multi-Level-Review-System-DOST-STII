@@ -1,8 +1,9 @@
-import DocumentSourceField from '@/Components/DocumentSourceField';
+import DocumentSourceField, { attachmentCount } from '@/Components/DocumentSourceField';
 import FieldError from '@/Components/FieldError';
 import ReturnNotice from '@/Components/ReturnNotice';
 import ReviewerSelect, { ReviewerNote } from '@/Components/ReviewerSelect';
 import SubmissionWarningDialog, { useConfirmableSubmit } from '@/Components/SubmissionWarningDialog';
+import SubmitConfirmDialog from '@/Components/SubmitConfirmDialog';
 import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Label } from '@/Components/ui/label';
@@ -63,9 +64,14 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
         first_reviewer_id: '',
     });
     const { data, setData, processing, progress, errors } = form;
-    const { submit, dialog } = useConfirmableSubmit(
+    const reviewer =
+        resubmitTo.reviewer ?? resubmitTo.reviewers.find((r) => String(r.id) === data.first_reviewer_id);
+    const attached = attachmentCount(data, keptFiles);
+    const incomplete = !data.change_note.trim() || !reviewer || attached === 0;
+    const { submit, dialog, confirmDialog } = useConfirmableSubmit(
         form,
         correcting ? route('documents.cancelled.update', document.id) : route('documents.resubmit', document.id),
+        incomplete,
     );
     const name = document.reference_number;
     const title = correcting ? `Edit ${name}` : `Resubmit ${name}`;
@@ -147,6 +153,16 @@ export default function Resubmit({ document, lastReturn, resubmitTo, googleAccou
                 </section>
             </form>
 
+            <SubmitConfirmDialog
+                {...confirmDialog}
+                action="Resubmit"
+                documentType={document.document_type}
+                reviewerLabel={resubmitTo.label}
+                reviewer={reviewer}
+                sourceType={data.source_type}
+                attached={attached}
+                googleAccountEmail={googleAccountEmail}
+            />
             <SubmissionWarningDialog {...dialog} />
         </AuthenticatedLayout>
     );

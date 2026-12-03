@@ -303,7 +303,8 @@ class ReviewDocumentTest extends TestCase
         $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id])->assertSessionHasNoErrors();
         $this->reviewedAt($document, $this->l3, 1);
 
-        $this->act($this->l2, $document, ['action' => 'endorse'])->assertSessionHasNoErrors();
+        $this->act($this->l2, $document, ['action' => 'endorse'])->assertSessionHasNoErrors()->assertSessionMissing('success')
+            ->assertSessionHas('info', "{$document->reference_number} was returned to the submitter by the system\n{$this->l3->full_name} already reviewed it at another level. Now Returned to Source");
 
         $document->refresh();
         $remark = AssignmentService::alreadyReviewedRemark($this->l3);

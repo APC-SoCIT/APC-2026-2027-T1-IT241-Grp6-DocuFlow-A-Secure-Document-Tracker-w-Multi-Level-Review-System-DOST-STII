@@ -1,6 +1,7 @@
-import DocumentSourceField from '@/Components/DocumentSourceField';
+import DocumentSourceField, { attachmentCount } from '@/Components/DocumentSourceField';
 import FieldError from '@/Components/FieldError';
 import SubmissionWarningDialog, { useConfirmableSubmit } from '@/Components/SubmissionWarningDialog';
+import SubmitConfirmDialog from '@/Components/SubmitConfirmDialog';
 import SubmitButton from '@/Components/SubmitButton';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
@@ -92,15 +93,23 @@ export default function Create({
         first_reviewer_id: document?.first_reviewer_id ? String(document.first_reviewer_id) : '',
     });
     const { data, setData, processing, progress, errors } = form;
-    const { submit, dialog } = useConfirmableSubmit(
+    const isOther = data.document_type === 'Other';
+    const firstReviewer =
+        firstReview.level === 3
+            ? firstReview.reviewers[0]
+            : firstReview.reviewers.find((r) => String(r.id) === data.first_reviewer_id);
+    const attached = attachmentCount(data, keptFiles);
+    const incomplete =
+        !data.document_type || (isOther && !data.document_type_other.trim()) || !firstReviewer || attached === 0;
+    const { submit, dialog, confirmDialog } = useConfirmableSubmit(
         form,
         document ? route('documents.cancelled.update', document.id) : route('documents.store'),
+        incomplete,
     );
     const title = document ? `Edit ${document.reference_number}` : 'Submit document';
     // The reference number follows the type: a new type gets a new number.
     const typeChanged = document && data.document_type && data.document_type !== document.document_type;
     const now = useNow();
-    const isOther = data.document_type === 'Other';
     // Nobody active at the first level: the document can't be sent anywhere.
     const noReviewer = firstReview.reviewers.length === 0;
 
@@ -238,6 +247,16 @@ export default function Create({
                 </div>
             </form>
 
+            <SubmitConfirmDialog
+                {...confirmDialog}
+                action="Submit"
+                documentType={isOther ? data.document_type_other.trim() : data.document_type}
+                reviewerLabel={firstReview.label}
+                reviewer={firstReviewer}
+                sourceType={data.source_type}
+                attached={attached}
+                googleAccountEmail={googleAccountEmail}
+            />
             <SubmissionWarningDialog {...dialog} />
         </AuthenticatedLayout>
     );

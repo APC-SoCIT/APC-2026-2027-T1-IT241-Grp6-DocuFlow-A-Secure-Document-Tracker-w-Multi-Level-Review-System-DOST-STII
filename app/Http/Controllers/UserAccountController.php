@@ -101,7 +101,7 @@ class UserAccountController extends Controller
             Role::where('name', $validated['role'])->firstOrFail(),
         );
 
-        $message = "Account added. {$user->full_name} can now sign in with Google using {$user->email}.";
+        $message = "Account added\n{$user->full_name} can now sign in with Google using {$user->email}.";
         if ($handover) {
             $message .= " {$user->full_name} is now the Division Chief (L3): {$handover['moved']} "
                 .($handover['moved'] === 1 ? 'document' : 'documents').' waiting for Level 3 review moved to them'
@@ -131,7 +131,7 @@ class UserAccountController extends Controller
 
         $this->accounts->edit($request->user(), $user, $validated['email'], $validated['full_name']);
 
-        return redirect()->route('users.index')->with('success', 'Account updated.');
+        return redirect()->route('users.index')->with('success', 'Account updated');
     }
 
     /**
@@ -147,7 +147,7 @@ class UserAccountController extends Controller
 
         $result = $this->status->disable($request->user(), $user, $validated['reason'], $validated['replacement_id'] ?? null);
 
-        return redirect()->route('users.index')->with('success', "{$user->full_name}'s account was disabled.".$this->movedText($result));
+        return redirect()->route('users.index')->with('info', "{$user->full_name}'s account was disabled".$this->movedText($result));
     }
 
     /**
@@ -158,7 +158,7 @@ class UserAccountController extends Controller
     {
         $handover = $this->status->reactivate($request->user(), $user);
 
-        return redirect()->route('users.index')->with('success', "{$user->full_name}'s account was reactivated.".($handover ? $this->movedText($handover) : ''));
+        return redirect()->route('users.index')->with('success', "{$user->full_name}'s account was reactivated".($handover ? $this->movedText($handover) : ''));
     }
 
     /**
@@ -174,9 +174,9 @@ class UserAccountController extends Controller
         ], ['role.required' => 'Choose a role.']);
 
         $result = $this->roles->change($request->user(), $user, $validated['role'], $validated['replacement_id'] ?? null);
-        $message = "{$user->full_name} is now ".Role::LABELS[$validated['role']].'.'.$this->movedText($result);
+        $message = "{$user->full_name} is now ".Role::LABELS[$validated['role']].$this->movedText($result);
         if ($handover = $result['handover']) {
-            $message .= " {$handover['moved']} ".($handover['moved'] === 1 ? 'document' : 'documents')
+            $message .= ($result['moved'] || $result['returned'] ? ' ' : "\n")."{$handover['moved']} ".($handover['moved'] === 1 ? 'document' : 'documents')
                 .' waiting for Level 3 review moved to them'
                 .($handover['returned'] ? ", and {$handover['returned']} returned to their submitters" : '').'.';
         }
@@ -198,7 +198,7 @@ class UserAccountController extends Controller
         $result = $this->oics->assign($request->user(), $user, $validated['oic_id'] ?? null, $validated['reason']);
         $oic = $result['period']->oic;
 
-        return redirect()->route('users.index')->with('success', "{$oic->full_name} is now the OIC for {$user->full_name}.".$this->movedText(['moved' => $result['moved'], 'returned' => 0]));
+        return redirect()->route('users.index')->with('success', "{$oic->full_name} is now the OIC for {$user->full_name}".$this->movedText(['moved' => $result['moved'], 'returned' => 0]));
     }
 
     /**
@@ -208,11 +208,11 @@ class UserAccountController extends Controller
     {
         $result = $this->oics->end($request->user(), $user);
 
-        return redirect()->route('users.index')->with('success', "The OIC period for {$user->full_name} ended.".$this->movedText($result));
+        return redirect()->route('users.index')->with('info', "The OIC period for {$user->full_name} ended".$this->movedText($result));
     }
 
     /**
-     * " 3 documents moved, 1 returned to its submitter." (or nothing).
+     * The second line, "3 documents moved, 1 returned to its submitter." (or nothing).
      *
      * @param  array{moved: int, returned: int}  $result
      */
@@ -223,7 +223,7 @@ class UserAccountController extends Controller
             $result['returned'] ? $result['returned'].' returned to '.($result['returned'] === 1 ? 'its submitter' : 'their submitters') : null,
         ]);
 
-        return $parts === [] ? '' : ' '.ucfirst(implode(', ', $parts)).'.';
+        return $parts === [] ? '' : "\n".ucfirst(implode(', ', $parts)).'.';
     }
 
     /**

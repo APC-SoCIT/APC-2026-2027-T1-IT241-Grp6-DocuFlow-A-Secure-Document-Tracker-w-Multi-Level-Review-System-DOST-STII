@@ -105,7 +105,7 @@ class AiSettingsTest extends TestCase
         $rejected = $this->markedEntry('Third remark.');
 
         $this->actingAs($this->admin)->post(route('ai-knowledge.approve', $plain))
-            ->assertSessionHas('success', 'Entry approved. It will be used starting with the next submission or resubmission.');
+            ->assertSessionHas('success', "Entry approved\nIt will be used starting with the next submission or resubmission.");
         $this->actingAs($this->admin)->post(route('ai-knowledge.approve', $edited), ['knowledge_text' => ''])
             ->assertSessionHas('success'); // empty = not edited
         $this->assertSame('Second remark.', $edited->fresh()->knowledge_text);
@@ -116,15 +116,15 @@ class AiSettingsTest extends TestCase
         $approval = AuditLog::where('action', AuditLog::AI_KNOWLEDGE_APPROVED)->latest('id')->first();
         $this->assertSame('Fourth remark.', $approval->old_values['knowledge_text'], 'the original text is kept');
 
-        $this->actingAs($this->admin)->post(route('ai-knowledge.reject', $rejected))->assertSessionHas('success', 'Entry rejected.');
+        $this->actingAs($this->admin)->post(route('ai-knowledge.reject', $rejected))->assertSessionHas('info', 'Entry rejected');
         $this->assertSame(AiKnowledge::STATUS_REJECTED, $rejected->fresh()->status);
 
         $this->actingAs($this->admin)->put(route('ai-knowledge.update', $plain), ['knowledge_text' => ''])
             ->assertSessionHasErrors(['knowledge_text' => 'The entry text cannot be empty.']);
         $this->actingAs($this->admin)->put(route('ai-knowledge.update', $plain), ['knowledge_text' => 'First remark, edited.'])->assertSessionHasNoErrors();
-        $this->actingAs($this->admin)->post(route('ai-knowledge.disable', $plain))->assertSessionHas('success', 'Entry disabled.');
+        $this->actingAs($this->admin)->post(route('ai-knowledge.disable', $plain))->assertSessionHas('info', 'Entry disabled');
         $this->assertSame(AiKnowledge::STATUS_DISABLED, $plain->fresh()->status);
-        $this->actingAs($this->admin)->post(route('ai-knowledge.enable', $plain))->assertSessionHas('success', 'Entry enabled.');
+        $this->actingAs($this->admin)->post(route('ai-knowledge.enable', $plain))->assertSessionHas('success', 'Entry enabled');
         $this->assertSame([AiKnowledge::STATUS_ACTIVE, 'First remark, edited.'], [$plain->fresh()->status, $plain->fresh()->knowledge_text]);
 
         // A rejected entry can't be approved afterwards.
@@ -161,7 +161,7 @@ class AiSettingsTest extends TestCase
 
         $this->actingAs($this->admin)->post(route('ai-settings.turn-on'))->assertSessionHasNoErrors();
         $this->assertTrue(AiSetting::sole()->is_enabled);
-        $this->actingAs($this->admin)->post(route('ai-settings.turn-off'))->assertSessionHas('success', 'The AI Assistant is off.');
+        $this->actingAs($this->admin)->post(route('ai-settings.turn-off'))->assertSessionHas('info', 'The AI Assistant is off');
         $setting = AiSetting::sole();
         $this->assertFalse($setting->is_enabled);
         $this->assertSame($this->admin->id, $setting->last_changed_by_id);

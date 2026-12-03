@@ -75,14 +75,14 @@ class AiSettingsController extends Controller
         $text = $request->validate(['knowledge_text' => ['nullable', 'string', 'max:5000']])['knowledge_text'] ?? null;
         $this->ai->approve($request->user(), $knowledge, $text);
 
-        return back()->with('success', 'Entry approved. It will be used starting with the next submission or resubmission.');
+        return back()->with('success', "Entry approved\nIt will be used starting with the next submission or resubmission.");
     }
 
     public function reject(Request $request, AiKnowledge $knowledge): RedirectResponse
     {
         $this->ai->reject($request->user(), $knowledge);
 
-        return back()->with('success', 'Entry rejected.');
+        return back()->with('info', 'Entry rejected');
     }
 
     public function update(Request $request, AiKnowledge $knowledge): RedirectResponse
@@ -92,21 +92,21 @@ class AiSettingsController extends Controller
         ])['knowledge_text'];
         $this->ai->edit($request->user(), $knowledge, $text);
 
-        return back()->with('success', 'Entry updated.');
+        return back()->with('success', 'Entry updated');
     }
 
     public function disable(Request $request, AiKnowledge $knowledge): RedirectResponse
     {
         $this->ai->setActive($request->user(), $knowledge, false);
 
-        return back()->with('success', 'Entry disabled.');
+        return back()->with('info', 'Entry disabled');
     }
 
     public function enable(Request $request, AiKnowledge $knowledge): RedirectResponse
     {
         $this->ai->setActive($request->user(), $knowledge, true);
 
-        return back()->with('success', 'Entry enabled.');
+        return back()->with('success', 'Entry enabled');
     }
 
     public function saveTypes(Request $request): RedirectResponse
@@ -114,21 +114,21 @@ class AiSettingsController extends Controller
         $ids = $request->validate(['types' => ['array'], 'types.*' => ['integer']])['types'] ?? [];
         $this->ai->saveTypes($request->user(), array_map('intval', $ids));
 
-        return back()->with('success', 'Saved.');
+        return back()->with('success', 'Saved');
     }
 
     public function turnOff(Request $request): RedirectResponse
     {
         $this->ai->turnOff($request->user());
 
-        return back()->with('success', 'The AI Assistant is off.');
+        return back()->with('info', 'The AI Assistant is off');
     }
 
     public function turnOn(Request $request): RedirectResponse
     {
         $this->ai->turnOn($request->user());
 
-        return back()->with('success', 'The AI Assistant is on.');
+        return back()->with('success', 'The AI Assistant is on');
     }
 
     /**

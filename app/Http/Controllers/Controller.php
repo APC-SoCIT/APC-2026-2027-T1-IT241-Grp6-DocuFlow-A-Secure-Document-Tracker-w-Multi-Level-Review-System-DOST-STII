@@ -7,7 +7,7 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 abstract class Controller
 {
     /**
-     * Stop a blocked request with a clear message (shown as the red banner).
+     * Stop a blocked request with a clear message (shown as an error toast).
      * Page visits go straight to the account's home screen (not via
      * /dashboard, whose extra redirect would drop the message), actions go
      * back to where they came from. Redirecting page visits "back" could loop

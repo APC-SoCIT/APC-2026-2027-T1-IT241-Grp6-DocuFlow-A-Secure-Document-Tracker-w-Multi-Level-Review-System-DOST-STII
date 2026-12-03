@@ -107,7 +107,8 @@ class DocumentWorkflowTest extends TestCase
         $this->assertTrue($this->l1->notifications()->where('document_id', $document->id)->where('type', Notification::TYPE_NEW_ASSIGNMENT)->exists());
 
         $this->act($this->l1, $document, ['action' => 'forward', 'l2_reviewer_id' => $this->l2->id])
-            ->assertRedirect(route('reviews.index'));
+            ->assertRedirect(route('reviews.index'))
+            ->assertSessionHas('success', "{$document->reference_number} forwarded to {$this->l2->full_name}\nNow Pending Level 2 Review");
         $this->assertSame(Document::STATUS_PENDING_L2, $document->fresh()->status);
         $this->assertSame($this->l2->id, $this->holderId($document));
 
@@ -115,7 +116,8 @@ class DocumentWorkflowTest extends TestCase
         $this->assertSame(Document::STATUS_PENDING_L3, $document->fresh()->status);
         $this->assertSame($this->l3->id, $this->holderId($document));
 
-        $this->act($this->l3, $document, ['action' => 'approve']);
+        $this->act($this->l3, $document, ['action' => 'approve'])
+            ->assertSessionHas('success', "{$document->reference_number} approved\nNow Approved - Complete");
         $this->assertSame(Document::STATUS_APPROVED, $document->fresh()->status);
         $this->assertNull($this->holderId($document));
 

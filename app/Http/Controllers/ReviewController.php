@@ -73,6 +73,13 @@ class ReviewController extends Controller
             $this->deny($blocked->getMessage());
         }
 
-        return redirect()->route('reviews.index')->with('success', $message);
+        // A returned document (by the reviewer or, on Endorse, by the system) is not good news.
+        $status = $document->refresh()->status;
+        [$title, $reason] = [...explode(': ', rtrim($message, '.'), 2), null];
+
+        return redirect()->route('reviews.index')->with(
+            $status === Document::STATUS_RETURNED ? 'info' : 'success',
+            "{$title}\n".($reason ? "{$reason}. " : '')."Now {$status}",
+        );
     }
 }

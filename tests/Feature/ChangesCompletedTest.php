@@ -71,7 +71,7 @@ class ChangesCompletedTest extends TestCase
 
         $this->mark($document, 'Fixed the table on page 3')
             ->assertRedirect(route('documents.show', $document))
-            ->assertSessionHas('success', 'The current reviewer was notified.');
+            ->assertSessionHas('success', 'The current reviewer was notified');
 
         // The reviewer holding it now (the L2) is told.
         $this->assertTrue(Notification::where('receiver_id', $this->l2->id)

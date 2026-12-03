@@ -330,6 +330,14 @@ function FilesInput({ form, clear, limits, keptFiles }) {
     );
 }
 
+// How many links or files are attached, or 0 when one is still missing.
+export function attachmentCount(data, keptFiles = []) {
+    if (data.source_type === 'link') {
+        return data.links.every((link) => link.trim()) ? data.links.length : 0;
+    }
+    return data.keep_files ? keptFiles.length : data.files.length;
+}
+
 // Send only the chosen kind of attachment.
 export function onlyChosenSource({ links, files, ...form }) {
     return form.source_type === 'link' ? { ...form, links } : { ...form, files };
