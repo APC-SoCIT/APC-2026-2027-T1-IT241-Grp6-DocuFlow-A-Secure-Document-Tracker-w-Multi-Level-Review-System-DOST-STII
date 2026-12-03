@@ -1,7 +1,7 @@
 import { Toaster as Sonner } from "sonner";
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
 
-// Light mode only (CLAUDE.md), so no next-themes lookup.
+// Light mode only, so no next-themes lookup.
 const Toaster = ({
   ...props
 }) => {

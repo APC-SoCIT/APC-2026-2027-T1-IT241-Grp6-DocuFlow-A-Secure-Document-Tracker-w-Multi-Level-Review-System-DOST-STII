@@ -18,7 +18,7 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
-        // DocuFlow (CLAUDE.md): Approve and Return, colors in app.css.
+        // DocuFlow: Approve and Return, colors in app.css.
         approve:
           "bg-action-approve text-white hover:bg-action-approve-hover focus-visible:ring-action-approve/30",
         return:

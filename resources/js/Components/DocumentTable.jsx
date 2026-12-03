@@ -17,7 +17,7 @@ const COLUMNS = [
 ];
 
 /**
- * Document list in a card. Columns per CLAUDE.md. A row opens the document;
+ * Document list in a card. A row opens the document;
  * the reference number is also a link, so keyboard users can tab to it.
  */
 export default function DocumentTable({ documents, emptyMessage, showReviewState = false }) {
