@@ -130,7 +130,7 @@ All passwords are `password`.
 | `l2@docuflow.test` | Section Head (L2) (Nairb Varona) |
 | `l2b@docuflow.test` | Section Head (L2) (Beejay Carpio) |
 | `l3@docuflow.test` | Division Chief (L3) (RomeoJr Albeza) |
-| `superadmin@docuflow.test` | Primary Super Admin |
+| `superadmin@docuflow.test` | Super Admin |
 | `backupadmin@docuflow.test` | Backup Super Admin (disabled: shows the blocked-login message) |
 | `lorna@docuflow.test` | Immediate Supervisor (L1) (Lorna Reyes), with an OIC (demo data) |
 | `miguel@docuflow.test` | Section Head (L2) (Miguel Santos), disabled (demo data) |

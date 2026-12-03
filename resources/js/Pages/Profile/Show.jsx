@@ -27,7 +27,6 @@ function Field({ label, children }) {
  * View Profile: read-only. The photo is an initials avatar for now.
  */
 export default function Show({ profile }) {
-    const roleLabel = profile.super_admin_type ? `${profile.super_admin_type} ${profile.role_label}` : profile.role_label;
     const active = profile.status === 'Active';
 
     return (
@@ -52,7 +51,7 @@ export default function Show({ profile }) {
                     <dl className="grid gap-4 sm:grid-cols-2">
                         <Field label="Full name">{profile.name}</Field>
                         <Field label="Email address">{profile.email}</Field>
-                        <Field label="Role">{roleLabel}</Field>
+                        <Field label="Role">{profile.role_label}</Field>
                         <Field label="Account status">
                             <Badge
                                 className={cn(

@@ -55,7 +55,7 @@ class AccountAccessTest extends TestCase
         $this->actingAs($admin)->get(route('profile'))
             ->assertInertia(fn (AssertableInertia $page) => $page
                 ->where('profile.role', Role::SUPER_ADMIN)
-                ->where('profile.super_admin_type', User::SUPER_ADMIN_PRIMARY));
+                ->where('profile.role_label', 'Super Admin'));
     }
 
     public function test_the_profile_needs_a_login(): void

@@ -194,7 +194,7 @@ export default function Index({ summary, users, filters, roleOptions, addableRol
                                         </TableCell>
                                         <TableCell>{user.email}</TableCell>
                                         <TableCell className="text-muted-foreground">
-                                            {user.super_admin_type ? `${user.super_admin_type} ${user.role_label}` : user.role_label}
+                                            {user.role_label}
                                         </TableCell>
                                         <TableCell>
                                             <AccountStatus status={user.status} />

@@ -241,7 +241,6 @@ class UserAccountController extends Controller
             'role' => $user->roleName(),
             'role_label' => $user->roleLabel(),
             'status' => $user->status,
-            'super_admin_type' => $user->super_admin_type,
             'is_super_admin' => $user->isSuperAdmin(),
             'last_login_at' => $user->last_login_at,
             // An open OIC period: who covers for this account, or whom this account covers.

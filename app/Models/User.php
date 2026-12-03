@@ -168,7 +168,7 @@ class User extends Authenticatable
             Role::DOCUMENT_SOURCE => ['documents.index', 'documents.create'],
             Role::IMMEDIATE_SUPERVISOR, Role::SECTION_HEAD => ['reviews.index', 'documents.index', 'documents.create'],
             Role::DIVISION_CHIEF => ['reviews.index', 'documents.index', 'documents.all'],
-            Role::SUPER_ADMIN => ['audit-trail.index', 'documents.all', 'users.index', 'holiday-calendar.index', 'ai-settings.index'],
+            Role::SUPER_ADMIN => ['documents.all', 'audit-trail.index', 'users.index', 'holiday-calendar.index', 'ai-settings.index'],
             default => [],
         };
     }

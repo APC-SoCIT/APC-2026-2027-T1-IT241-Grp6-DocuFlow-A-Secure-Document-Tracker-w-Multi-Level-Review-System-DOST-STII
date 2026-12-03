@@ -22,7 +22,6 @@ class ProfileController extends Controller
                 'email' => $user->email,
                 'role' => $user->roleName(),
                 'role_label' => $user->roleLabel(),
-                'super_admin_type' => $user->super_admin_type,
                 'status' => $user->status,
                 // Initials are shown while there is no photo.
                 'profile_photo_url' => $user->profile_photo_url,

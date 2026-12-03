@@ -36,7 +36,7 @@ class DatabaseSeeder extends Seeder
             ['Nairb Varona', 'l2@docuflow.test', Role::SECTION_HEAD],
             ['Beejay Carpio', 'l2b@docuflow.test', Role::SECTION_HEAD],
             ['RomeoJr Albeza', 'l3@docuflow.test', Role::DIVISION_CHIEF],
-            ['Primary Super Admin', 'superadmin@docuflow.test', Role::SUPER_ADMIN, User::SUPER_ADMIN_PRIMARY],
+            ['Super Admin', 'superadmin@docuflow.test', Role::SUPER_ADMIN, User::SUPER_ADMIN_PRIMARY],
             ['Backup Super Admin', 'backupadmin@docuflow.test', Role::SUPER_ADMIN, User::SUPER_ADMIN_BACKUP, User::STATUS_DISABLED],
         ];
 
