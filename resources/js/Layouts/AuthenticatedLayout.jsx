@@ -102,7 +102,7 @@ function AppSidebar({ user, navigation }) {
     const [confirmingLogOut, setConfirmingLogOut] = useState(false);
 
     return (
-        <Sidebar collapsible="icon">
+        <Sidebar collapsible="icon" className="border-r-0!">
             <SidebarHeader className="h-14 justify-center border-b border-sidebar-border">
                 <SidebarMenu>
                     <SidebarMenuItem>
@@ -111,10 +111,11 @@ function AppSidebar({ user, navigation }) {
                             className="h-10 p-1 hover:bg-transparent active:bg-transparent group-data-[collapsible=icon]:p-0!"
                         >
                             <Link href={route('dashboard')}>
+                                {/* A white tile keeps the logo's black parts visible on the blue. */}
                                 <img
                                     src="/images/stii-logo.svg"
                                     alt="DOST-STII logo"
-                                    className="size-8 shrink-0 object-contain"
+                                    className="size-8 shrink-0 rounded-md bg-white object-contain p-1"
                                 />
                                 <span className="font-heading text-[15px] font-semibold tracking-tight">DocuFlow</span>
                             </Link>
