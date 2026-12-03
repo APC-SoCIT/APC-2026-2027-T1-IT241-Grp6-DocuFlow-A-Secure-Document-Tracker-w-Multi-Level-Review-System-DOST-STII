@@ -1,6 +1,40 @@
 <?php
 
+$email = fn (string $variable, string $demo) => strtolower(trim((string) env($variable))) ?: $demo;
+
 return [
+
+    /*
+    |--------------------------------------------------------------------------
+    | Demo login
+    |--------------------------------------------------------------------------
+    |
+    | Real accounts use Sign in with Google. Email and password login only
+    | exists while this is on, for the demo accounts. Every seeded account
+    | gets the demo password.
+    |
+    */
+
+    'demo_login' => env('DOCUFLOW_DEMO_LOGIN', false),
+
+    'demo_password' => env('DOCUFLOW_DEMO_PASSWORD') ?: 'password',
+
+    /*
+    |--------------------------------------------------------------------------
+    | Seeded accounts
+    |--------------------------------------------------------------------------
+    |
+    | The email addresses of these seeded accounts. Set them to real Google
+    | accounts to sign in with Google; empty ones use a demo address.
+    |
+    */
+
+    'super_admin_email' => $email('DOCUFLOW_SUPER_ADMIN_EMAIL', 'superadmin@docuflow.test'),
+    'backup_admin_email' => $email('DOCUFLOW_BACKUP_ADMIN_EMAIL', 'backupadmin@docuflow.test'),
+    'source_email' => $email('DOCUFLOW_SOURCE_EMAIL', 'source@docuflow.test'),
+    'l1_email' => $email('DOCUFLOW_L1_EMAIL', 'l1@docuflow.test'),
+    'l2_email' => $email('DOCUFLOW_L2_EMAIL', 'l2@docuflow.test'),
+    'l3_email' => $email('DOCUFLOW_L3_EMAIL', 'l3@docuflow.test'),
 
     /*
     |--------------------------------------------------------------------------

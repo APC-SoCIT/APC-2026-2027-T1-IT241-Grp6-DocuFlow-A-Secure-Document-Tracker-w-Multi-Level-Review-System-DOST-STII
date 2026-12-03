@@ -24,7 +24,7 @@ function Field({ label, children }) {
 }
 
 /**
- * View Profile: read-only. The photo is an initials avatar for now.
+ * View Profile: read-only. Shows the Google photo, or the initials without one.
  */
 export default function Show({ profile }) {
     const active = profile.status === 'Active';
@@ -37,7 +37,14 @@ export default function Show({ profile }) {
                 <CardContent className="space-y-6">
                     <div className="flex items-center gap-4">
                         <Avatar className="size-16 rounded-xl">
-                            {profile.profile_photo_url && <AvatarImage src={profile.profile_photo_url} alt="" />}
+                            {profile.profile_photo_url && (
+                                <AvatarImage
+                                    src={profile.profile_photo_url}
+                                    alt=""
+                                    className="rounded-xl"
+                                    referrerPolicy="no-referrer"
+                                />
+                            )}
                             <AvatarFallback className="rounded-xl bg-muted text-lg font-semibold">
                                 {initials(profile.name)}
                             </AvatarFallback>
@@ -66,7 +73,8 @@ export default function Show({ profile }) {
                     </dl>
 
                     <p className="rounded-lg bg-muted/60 px-3.5 py-3 text-[13px] text-muted-foreground">
-                        Only the Super Admin can change your email address, role, or account status.
+                        Only the Super Admin can change your email address, role, or account status. To change
+                        your name or photo, update your Google account. DocuFlow shows the change on your next login.
                     </p>
                 </CardContent>
             </Card>

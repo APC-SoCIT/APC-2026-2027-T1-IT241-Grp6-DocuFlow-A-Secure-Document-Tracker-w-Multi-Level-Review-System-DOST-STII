@@ -29,6 +29,17 @@
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
+        <env name="GOOGLE_CLIENT_ID" value="test-client"/>
+        <env name="GOOGLE_CLIENT_SECRET" value="test-secret"/>
+        <env name="GOOGLE_REDIRECT_URI" value="http://localhost/auth/google/callback"/>
+        <env name="DOCUFLOW_DEMO_LOGIN" value="true"/>
+        <env name="DOCUFLOW_DEMO_PASSWORD" value=""/>
+        <env name="DOCUFLOW_SUPER_ADMIN_EMAIL" value=""/>
+        <env name="DOCUFLOW_BACKUP_ADMIN_EMAIL" value=""/>
+        <env name="DOCUFLOW_SOURCE_EMAIL" value=""/>
+        <env name="DOCUFLOW_L1_EMAIL" value=""/>
+        <env name="DOCUFLOW_L2_EMAIL" value=""/>
+        <env name="DOCUFLOW_L3_EMAIL" value=""/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

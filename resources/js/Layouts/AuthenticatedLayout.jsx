@@ -11,7 +11,7 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/Components/ui/alert-dialog';
-import { Avatar, AvatarFallback } from '@/Components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/Components/ui/avatar';
 import { Button } from '@/Components/ui/button';
 import {
     DropdownMenu,
@@ -163,6 +163,14 @@ function AppSidebar({ user, navigation }) {
                                     className="h-11 data-[state=open]:bg-sidebar-accent"
                                 >
                                     <Avatar className="size-7 rounded-md">
+                                        {user.profile_photo_url && (
+                                            <AvatarImage
+                                                src={user.profile_photo_url}
+                                                alt=""
+                                                className="rounded-md"
+                                                referrerPolicy="no-referrer"
+                                            />
+                                        )}
                                         <AvatarFallback className="rounded-md bg-sidebar-accent text-[11px] font-medium">
                                             {initials(user.name)}
                                         </AvatarFallback>
@@ -184,6 +192,14 @@ function AppSidebar({ user, navigation }) {
                             >
                                 <DropdownMenuLabel className="flex items-center gap-3 px-2 py-2 font-normal text-foreground">
                                     <Avatar className="size-9 rounded-lg">
+                                        {user.profile_photo_url && (
+                                            <AvatarImage
+                                                src={user.profile_photo_url}
+                                                alt=""
+                                                className="rounded-lg"
+                                                referrerPolicy="no-referrer"
+                                            />
+                                        )}
                                         <AvatarFallback className="rounded-lg bg-muted text-xs font-medium">
                                             {initials(user.name)}
                                         </AvatarFallback>

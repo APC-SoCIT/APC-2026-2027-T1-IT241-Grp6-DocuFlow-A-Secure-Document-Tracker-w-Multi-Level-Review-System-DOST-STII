@@ -27,9 +27,8 @@ data model:
 | **UC-03.5** Holiday Calendar | Non-working days by year, and the working days |
 | **UC-03.6 / 03.7** AI Settings | Pending Review, Knowledge Base and Configuration; reviewers can mark their remarks for AI knowledge review |
 
-Not included yet: Sign in with Google, sending email (notifications are
-in-system; the ones meant to be emailed are saved with email status
-"Pending"), the AI Assistant itself (AI Settings is ready for it, and
+Not included yet: sending email (notifications are in-system; the ones meant
+to be emailed are saved with email status "Pending"), the AI Assistant itself (AI Settings is ready for it, and
 "Turn On" says it cannot be reached), the Google Drive check for links, and
 Generate Report (PDF/Excel).
 
@@ -79,7 +78,7 @@ column for column: `roles`, `users`, `document_types`, `documents`,
 The only additions are Laravel's own tables (`sessions`, `cache`,
 `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `migrations`) and two
 columns on `users`, `password` and `remember_token`, for email and password
-login until Sign in with Google is added. They are not business data, so
+login of the demo accounts. They are not business data, so
 they are not in the ERD. `php artisan docuflow:erd-check` lists every table
 with its columns, types and nullability, to compare with the script.
 
@@ -120,7 +119,10 @@ Then open http://localhost:8000.
 
 ### Demo accounts
 
-All passwords are `password`.
+Real accounts use Sign in with Google (the `GOOGLE_*` variables). Email and
+password login is only for the demo accounts, while
+`DOCUFLOW_DEMO_LOGIN=true`. All passwords are `password`, or
+`DOCUFLOW_DEMO_PASSWORD` when it is set.
 
 | Email | Role |
 |---|---|
@@ -142,8 +144,8 @@ admin side has an ended and an open OIC period, a disabled account whose
 documents were moved or returned by the system, an added holiday,
 working-day changes, and pending and approved AI knowledge entries.
 
-Accounts added in User Accounts have no password: they can only sign in
-once Sign in with Google is added.
+Accounts added in User Accounts have no password: they sign in with Google,
+using the email address the Super Admin added.
 
 ### The scheduler
 

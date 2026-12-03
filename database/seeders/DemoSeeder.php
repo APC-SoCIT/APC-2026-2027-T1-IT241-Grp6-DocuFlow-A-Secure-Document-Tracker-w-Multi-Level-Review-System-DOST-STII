@@ -85,12 +85,12 @@ class DemoSeeder extends Seeder
 
             $this->workflow = app(WorkflowService::class);
             $this->today = now('Asia/Manila');
-            $this->source = User::where('email', 'source@docuflow.test')->firstOrFail();
-            $this->l1 = User::where('email', 'l1@docuflow.test')->firstOrFail();     // Sofia
+            $this->source = User::where('email', config('docuflow.source_email'))->firstOrFail();
+            $this->l1 = User::where('email', config('docuflow.l1_email'))->firstOrFail();     // Sofia
             $this->l1b = User::where('email', 'l1b@docuflow.test')->firstOrFail();   // Carlo
-            $this->l2 = User::where('email', 'l2@docuflow.test')->firstOrFail();     // Nairb
+            $this->l2 = User::where('email', config('docuflow.l2_email'))->firstOrFail();     // Nairb
             $this->l2b = User::where('email', 'l2b@docuflow.test')->firstOrFail();   // Beejay
-            $this->l3 = User::where('email', 'l3@docuflow.test')->firstOrFail();     // RomeoJr
+            $this->l3 = User::where('email', config('docuflow.l3_email'))->firstOrFail();     // RomeoJr
 
             $this->documents();
             $this->adminSide();
@@ -315,7 +315,7 @@ class DemoSeeder extends Seeder
      */
     private function adminSide(): void
     {
-        $admin = User::where('email', 'superadmin@docuflow.test')->firstOrFail();
+        $admin = User::where('email', config('docuflow.super_admin_email'))->firstOrFail();
         $holidays = app(HolidayService::class);
         $oics = app(OicService::class);
 
@@ -384,7 +384,7 @@ class DemoSeeder extends Seeder
     {
         $user = User::where('email', $email)->first()
             ?? app(UserAccountService::class)->add($admin, $email, $name, Role::where('name', $role)->firstOrFail())['user'];
-        $user->forceFill(['password' => 'password', 'status' => User::STATUS_ACTIVE])->save();
+        $user->forceFill(['password' => config('docuflow.demo_password'), 'status' => User::STATUS_ACTIVE])->save();
 
         return $user;
     }

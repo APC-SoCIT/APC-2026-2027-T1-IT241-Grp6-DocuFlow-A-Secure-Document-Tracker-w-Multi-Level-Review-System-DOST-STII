@@ -22,6 +22,7 @@ class AuthenticatedSessionController extends Controller
     {
         return Inertia::render('Auth/Login', [
             'status' => session('status'),
+            'demoLogin' => (bool) config('docuflow.demo_login'),
         ]);
     }
 

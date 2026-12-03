@@ -1,7 +1,9 @@
+import GoogleIcon from '@/Components/GoogleIcon';
 import { Alert, AlertDescription } from '@/Components/ui/alert';
 import { Button } from '@/Components/ui/button';
 import { Input } from '@/Components/ui/input';
 import { Label } from '@/Components/ui/label';
+import { Separator } from '@/Components/ui/separator';
 import { cn } from '@/lib/utils';
 import { Head, Link, useForm } from '@inertiajs/react';
 import { EyeIcon, EyeOffIcon, Loader2Icon } from 'lucide-react';
@@ -15,9 +17,10 @@ const INPUT =
 
 /**
  * Two halves on desktop: the DOST blue brand panel and the form on white.
- * On phones the panel becomes a short band above the form.
+ * On phones the panel becomes a short band above the form. Real accounts use
+ * Sign in with Google; the email and password form is only for demo accounts.
  */
-export default function Login({ status }) {
+export default function Login({ status, demoLogin }) {
     const { data, setData, post, processing, errors, reset } = useForm({
         email: '',
         password: '',
@@ -32,8 +35,8 @@ export default function Login({ status }) {
         });
     };
 
-    // The backend's messages, shown together above the Email field.
-    const messages = [...new Set([errors.email, errors.password].filter(Boolean))];
+    // The backend's messages, shown together above the Google button.
+    const messages = [...new Set([errors.google, errors.email, errors.password].filter(Boolean))];
 
     return (
         <div className="flex min-h-svh flex-col bg-background lg:grid lg:grid-cols-2">
@@ -107,7 +110,7 @@ export default function Login({ status }) {
                             </Alert>
                         )}
 
-                        <form onSubmit={submit} className="mt-8 grid gap-5">
+                        <div className="mt-8 grid gap-5">
                             {messages.length > 0 && (
                                 <div
                                     id="login-errors"
@@ -120,64 +123,92 @@ export default function Login({ status }) {
                                 </div>
                             )}
 
-                            <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
-                                <Input
-                                    id="email"
-                                    type="email"
-                                    name="email"
-                                    value={data.email}
-                                    placeholder="name@stii.dost.gov.ph"
-                                    autoComplete="username"
-                                    autoFocus
-                                    onChange={(e) => setData('email', e.target.value)}
-                                    aria-invalid={!!errors.email}
-                                    aria-describedby={errors.email ? 'login-errors' : undefined}
-                                    className={INPUT}
-                                />
-                            </div>
-
-                            <div className="grid gap-2">
-                                <Label htmlFor="password">Password</Label>
-                                <div className="relative">
-                                    <Input
-                                        id="password"
-                                        type={showPassword ? 'text' : 'password'}
-                                        name="password"
-                                        value={data.password}
-                                        placeholder="Enter your password"
-                                        autoComplete="current-password"
-                                        onChange={(e) => setData('password', e.target.value)}
-                                        aria-invalid={!!errors.password}
-                                        aria-describedby={errors.password ? 'login-errors' : undefined}
-                                        // Hide Edge's own reveal button: ours is the eye on the right.
-                                        className={cn(INPUT, 'pr-12 [&::-ms-reveal]:hidden')}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPassword((shown) => !shown)}
-                                        aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                        aria-pressed={showPassword}
-                                        className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-login-muted transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-                                    >
-                                        {showPassword ? (
-                                            <EyeOffIcon aria-hidden="true" className="size-4.5" />
-                                        ) : (
-                                            <EyeIcon aria-hidden="true" className="size-4.5" />
-                                        )}
-                                    </button>
-                                </div>
-                            </div>
-
                             <Button
-                                type="submit"
-                                disabled={processing}
-                                className="mt-1 h-11 w-full rounded-[10px] text-sm font-semibold"
+                                asChild
+                                variant="outline"
+                                className="h-11 w-full gap-3 rounded-[10px] bg-white text-sm font-medium"
                             >
-                                {processing && <Loader2Icon className="animate-spin" aria-hidden="true" />}
-                                {processing ? 'Logging in…' : 'Log in'}
+                                {/* A normal link: Google's page can't open inside an Inertia visit. */}
+                                <a href={route('auth.google')}>
+                                    <GoogleIcon className="size-4.5" />
+                                    Sign in with Google
+                                </a>
                             </Button>
-                        </form>
+                        </div>
+
+                        {demoLogin && (
+                            <section aria-labelledby="demo-login" className="mt-7">
+                                <div className="flex items-center gap-3">
+                                    <Separator className="flex-1" />
+                                    <h2 id="demo-login" className="text-xs font-medium text-login-muted">
+                                        Demo login
+                                    </h2>
+                                    <Separator className="flex-1" />
+                                </div>
+                                <p className="mt-2 text-center text-xs text-login-muted">
+                                    For demo accounts only. Real accounts use Sign in with Google.
+                                </p>
+
+                                <form onSubmit={submit} className="mt-5 grid gap-5">
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="email">Email address</Label>
+                                        <Input
+                                            id="email"
+                                            type="email"
+                                            name="email"
+                                            value={data.email}
+                                            placeholder="name@stii.dost.gov.ph"
+                                            autoComplete="username"
+                                            onChange={(e) => setData('email', e.target.value)}
+                                            aria-invalid={!!errors.email}
+                                            aria-describedby={errors.email ? 'login-errors' : undefined}
+                                            className={INPUT}
+                                        />
+                                    </div>
+
+                                    <div className="grid gap-2">
+                                        <Label htmlFor="password">Password</Label>
+                                        <div className="relative">
+                                            <Input
+                                                id="password"
+                                                type={showPassword ? 'text' : 'password'}
+                                                name="password"
+                                                value={data.password}
+                                                placeholder="Enter your password"
+                                                autoComplete="current-password"
+                                                onChange={(e) => setData('password', e.target.value)}
+                                                aria-invalid={!!errors.password}
+                                                aria-describedby={errors.password ? 'login-errors' : undefined}
+                                                // Hide Edge's own reveal button: ours is the eye on the right.
+                                                className={cn(INPUT, 'pr-12 [&::-ms-reveal]:hidden')}
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={() => setShowPassword((shown) => !shown)}
+                                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                                aria-pressed={showPassword}
+                                                className="absolute top-1/2 right-2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-login-muted transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                                            >
+                                                {showPassword ? (
+                                                    <EyeOffIcon aria-hidden="true" className="size-4.5" />
+                                                ) : (
+                                                    <EyeIcon aria-hidden="true" className="size-4.5" />
+                                                )}
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <Button
+                                        type="submit"
+                                        disabled={processing}
+                                        className="mt-1 h-11 w-full rounded-[10px] text-sm font-semibold"
+                                    >
+                                        {processing && <Loader2Icon className="animate-spin" aria-hidden="true" />}
+                                        {processing ? 'Logging in…' : 'Log in'}
+                                    </Button>
+                                </form>
+                            </section>
+                        )}
 
                         <p className="mt-5 text-center text-xs leading-relaxed text-balance text-login-muted">
                             By logging in, you agree to how DocuFlow handles your data.

@@ -19,7 +19,7 @@ class ErdCheck extends Command
     // Laravel's own tables: not business data, so not in the ERD.
     private const LARAVEL_TABLES = ['cache', 'cache_locks', 'failed_jobs', 'job_batches', 'jobs', 'migrations', 'sessions'];
 
-    // Columns kept for email and password login until Sign in with Google.
+    // Columns kept for email and password login of the demo accounts.
     private const LOGIN_COLUMNS = ['users.password', 'users.remember_token'];
 
     public function handle(): int

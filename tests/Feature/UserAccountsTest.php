@@ -48,7 +48,7 @@ class UserAccountsTest extends TestCase
     private function add(array $data)
     {
         return $this->actingAs($this->admin)->post(route('users.store'), [
-            'email' => 'new.person@gmail.com',
+            'email' => 'new.person@dost.gov.ph',
             'full_name' => 'New Person',
             'role' => Role::DOCUMENT_SOURCE,
             ...$data,
@@ -95,14 +95,14 @@ class UserAccountsTest extends TestCase
     {
         $this->add(['role' => Role::IMMEDIATE_SUPERVISOR])
             ->assertRedirect(route('users.index'))
-            ->assertSessionHas('success', 'Account added. New Person can now sign in with Google using new.person@gmail.com.');
+            ->assertSessionHas('success', 'Account added. New Person can now sign in with Google using new.person@dost.gov.ph.');
 
-        $user = User::where('email', 'new.person@gmail.com')->sole();
+        $user = User::where('email', 'new.person@dost.gov.ph')->sole();
         $this->assertSame([User::STATUS_ACTIVE, Role::IMMEDIATE_SUPERVISOR, null, null], [$user->status, $user->roleName(), $user->password, $user->last_login_at]);
 
         $row = AuditLog::where('action', AuditLog::ACCOUNT_ADDED)->sole();
         $this->assertSame([$this->admin->id, $user->id], [$row->actor_id, $row->target_user_id]);
-        $this->assertEquals(['email' => 'new.person@gmail.com', 'full_name' => 'New Person', 'role' => Role::IMMEDIATE_SUPERVISOR, 'status' => 'Active'], $row->new_values);
+        $this->assertEquals(['email' => 'new.person@dost.gov.ph', 'full_name' => 'New Person', 'role' => Role::IMMEDIATE_SUPERVISOR, 'status' => 'Active'], $row->new_values);
     }
 
     public function test_only_dost_gmail_and_demo_addresses_are_accepted(): void
@@ -110,7 +110,7 @@ class UserAccountsTest extends TestCase
         foreach (['someone@yahoo.com', 'someone@dost.gov.ph.evil.com', 'someone@notdost.gov.ph'] as $email) {
             $this->add(['email' => $email])->assertSessionHasErrors(['email' => 'Use a DOST email address or a personal Gmail address.']);
         }
-        foreach (['a@gmail.com', 'b@dost.gov.ph', 'c@stii.dost.gov.ph', 'd@docuflow.test'] as $email) {
+        foreach (['a@'.'gmail.com', 'b@dost.gov.ph', 'c@stii.dost.gov.ph', 'd@docuflow.test'] as $email) {
             $this->add(['email' => $email])->assertSessionHasNoErrors();
         }
     }
@@ -144,14 +144,14 @@ class UserAccountsTest extends TestCase
         $this->assertSame('Sofia P. Padua', $this->l1->fresh()->full_name);
 
         // The email can still change.
-        $this->actingAs($this->admin)->put(route('users.update', $this->l1), ['email' => 'spadua@gmail.com', 'full_name' => 'Sofia P. Padua'])
+        $this->actingAs($this->admin)->put(route('users.update', $this->l1), ['email' => 's.padua@dost.gov.ph', 'full_name' => 'Sofia P. Padua'])
             ->assertSessionHasNoErrors();
-        $this->assertSame('spadua@gmail.com', $this->l1->fresh()->email);
+        $this->assertSame('s.padua@dost.gov.ph', $this->l1->fresh()->email);
     }
 
     public function test_super_admin_accounts_cannot_be_edited(): void
     {
-        $this->actingAs($this->admin)->put(route('users.update', $this->admin), ['email' => 'x@gmail.com', 'full_name' => 'X'])
+        $this->actingAs($this->admin)->put(route('users.update', $this->admin), ['email' => 'x@dost.gov.ph', 'full_name' => 'X'])
             ->assertSessionHas('error', 'Super Admin accounts cannot be edited here.');
         $this->assertSame('superadmin@docuflow.test', $this->admin->fresh()->email);
     }
@@ -160,7 +160,7 @@ class UserAccountsTest extends TestCase
     {
         $this->add(['role' => Role::DIVISION_CHIEF])
             ->assertSessionHasErrors(['role' => "{$this->l3->full_name} is the Division Chief (L3). Confirm the replacement to continue."]);
-        $this->assertSame(0, User::where('email', 'new.person@gmail.com')->count());
+        $this->assertSame(0, User::where('email', 'new.person@dost.gov.ph')->count());
     }
 
     public function test_adding_a_second_division_chief_runs_the_full_replacement(): void
