@@ -382,7 +382,16 @@ export default function AuthenticatedLayout({ title, description, actions, back,
                     </div>
                 </SidebarInset>
 
-                <Toaster position="bottom-right" duration={5000} visibleToasts={4} closeButton expand />
+                {/* Just below the page header, so a toast never covers its buttons. */}
+                <Toaster
+                    position="top-right"
+                    offset={{ top: 'calc(var(--header-offset, 3.5rem) + 12px)' }}
+                    mobileOffset={{ top: 'calc(var(--header-offset, 3.5rem) + 12px)' }}
+                    duration={5000}
+                    visibleToasts={4}
+                    closeButton
+                    expand
+                />
             </SidebarProvider>
         </TooltipProvider>
     );
